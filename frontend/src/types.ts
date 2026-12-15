@@ -1,0 +1,312 @@
+export type StripZone =
+  | "middle"
+  | "attacking_half"
+  | "opponent_warning_box"
+  | "defending_half"
+  | "own_warning_box";
+
+export type BoutPhase =
+  | "off_the_line"
+  | "own_march"
+  | "defense_vs_march"
+  | "pull_short_takeover"
+  | "counterattack_aip"
+  | "close_quarters";
+
+export type TouchResult = "touch_for" | "touch_against";
+export type ErrorType = "none" | "tactical" | "execution" | "both";
+
+export type HabitTag =
+  | "none"
+  | "high_panic_parry"
+  | "collapsed_distance"
+  | "passive_retreat"
+  | "static_feet"
+  | "predictable_tempo"
+  | "counter_into_lunge"
+  | "late_takeover"
+  | "telegraphed_finish"
+  | "missed_search"
+  | "rushed_riposte"
+  | "late_finish"
+  | "positive_compact_parry_riposte"
+  | "positive_controlled_march"
+  | "positive_distance_pull"
+  | "positive_fast_initiative"
+  | "positive_aip_disruption";
+
+export const STRIP_ZONES: { value: StripZone; label: string; shortLabel: string }[] = [
+  { value: "own_warning_box", label: "Own Warning Box", shortLabel: "Own Box" },
+  { value: "defending_half", label: "Defending Half", shortLabel: "Def Half" },
+  { value: "middle", label: "Middle", shortLabel: "Middle" },
+  { value: "attacking_half", label: "Attacking Half", shortLabel: "Atk Half" },
+  { value: "opponent_warning_box", label: "Opponent Warning Box", shortLabel: "Opp Box" },
+];
+
+export const BOUT_PHASES: { value: BoutPhase; label: string }[] = [
+  { value: "off_the_line", label: "Off the Line" },
+  { value: "own_march", label: "Own March" },
+  { value: "defense_vs_march", label: "Defense vs March" },
+  { value: "pull_short_takeover", label: "Pull Short / Takeover" },
+  { value: "counterattack_aip", label: "Counterattack / AiP" },
+  { value: "close_quarters", label: "Close Quarters" },
+];
+
+export const HABIT_TAG_OPTIONS: { value: HabitTag; label: string; kind: "neutral" | "error" | "positive" }[] = [
+  { value: "none", label: "None / Clean Touch", kind: "neutral" },
+  { value: "high_panic_parry", label: "High Panic Parry", kind: "error" },
+  { value: "collapsed_distance", label: "Collapsed Distance", kind: "error" },
+  { value: "passive_retreat", label: "Passive Retreat", kind: "error" },
+  { value: "static_feet", label: "Static Feet", kind: "error" },
+  { value: "predictable_tempo", label: "Predictable Tempo", kind: "error" },
+  { value: "counter_into_lunge", label: "Counter Into Lunge", kind: "error" },
+  { value: "late_takeover", label: "Late Takeover", kind: "error" },
+  { value: "telegraphed_finish", label: "Telegraphed Finish", kind: "error" },
+  { value: "missed_search", label: "Missed Search", kind: "error" },
+  { value: "rushed_riposte", label: "Rushed Riposte", kind: "error" },
+  { value: "late_finish", label: "Late Finish", kind: "error" },
+  { value: "positive_compact_parry_riposte", label: "+ Compact Parry-Riposte", kind: "positive" },
+  { value: "positive_controlled_march", label: "+ Controlled March", kind: "positive" },
+  { value: "positive_distance_pull", label: "+ Distance Pull", kind: "positive" },
+  { value: "positive_fast_initiative", label: "+ Fast Initiative", kind: "positive" },
+  { value: "positive_aip_disruption", label: "+ AiP Disruption", kind: "positive" },
+];
+
+export function formatEnumLabel(value: string): string {
+  const habit = HABIT_TAG_OPTIONS.find((h) => h.value === value);
+  if (habit) return habit.label;
+  const zone = STRIP_ZONES.find((z) => z.value === value);
+  if (zone) return zone.label;
+  const phase = BOUT_PHASES.find((p) => p.value === value);
+  if (phase) return phase.label;
+  return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export interface AuthUser {
+  email: string;
+  name: string;
+  picture: string;
+  has_picker_scope: boolean;
+}
+
+export interface Fencer {
+  id: number;
+  name: string;
+  handedness: "Right" | "Left";
+  club: string;
+  age_categories: string;
+  focus_areas: string;
+}
+
+export interface OpponentSummary {
+  id: number;
+  name: string;
+  handedness: "Right" | "Left";
+  has_dossier: boolean;
+  style_preview: string;
+  dossier_updated_at: string | null;
+  bouts_count: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  record_label: string;
+  last_bout_date: string | null;
+  last_tournament: string | null;
+}
+
+export interface BoutMetadataPayload {
+  fencer_name: string;
+  opponent_name: string;
+  opponent_handedness: "Right" | "Left";
+  fencer_side: "Left" | "Right";
+  visual_identifier: string;
+  tournament_event: string;
+  final_score: string;
+  bout_date: string;
+}
+
+export interface PickerSessionResponse {
+  sessionId: string;
+  pickerUri: string;
+  autocloseUri: string;
+  pollIntervalMs: number;
+  timeoutInSec: number;
+}
+
+export interface PickerPollResponse {
+  sessionId: string;
+  mediaItemsSet: boolean;
+  jobId: string | null;
+  pollIntervalMs?: number;
+  clipCount?: number;
+}
+
+export type JobStatus =
+  | "downloading"
+  | "downloaded"
+  | "compressing"
+  | "analyzing"
+  | "updating_dossier"
+  | "complete"
+  | "failed";
+
+export interface AnalysisJob {
+  id: string;
+  picker_session_id: string | null;
+  user_email: string;
+  status: JobStatus;
+  status_detail: string;
+  error_message: string | null;
+  clip_count: number;
+  metadata: BoutMetadataPayload;
+  can_retry: boolean;
+  bout_id: string | null;
+  opponent_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TouchRecord {
+  id: number;
+  bout_id: string;
+  touch_order: number;
+  period: number;
+  timestamp: string;
+  score_before: string | null;
+  strip_zone: StripZone;
+  phase: BoutPhase;
+  result: TouchResult;
+  error_type: ErrorType;
+  habit_tag: HabitTag;
+  opp_tendency: string | null;
+  action_summary: string;
+  needs_verification: boolean;
+  updated_at: string;
+}
+
+export interface BoutSummary {
+  id: string;
+  job_id: string | null;
+  fencer_name: string;
+  opponent_id: number;
+  opponent_name: string;
+  opponent_handedness: "Right" | "Left";
+  fencer_side: "Left" | "Right";
+  visual_identifier: string | null;
+  tournament_event: string;
+  final_score: string | null;
+  bout_date: string;
+  bout_summary: string;
+  touch_count: number;
+  touches_for: number;
+  touches_against: number;
+  verification_count: number;
+  tactical_touch_errors: number;
+  execution_touch_errors: number;
+  outcome: "W" | "L" | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoutDetail extends BoutSummary {
+  clip_filenames: string[];
+  what_worked: string[];
+  tactical_mistakes: string[];
+  execution_errors: string[];
+  opponent_adjustments: string[];
+  touches: TouchRecord[];
+}
+
+export interface DashboardMetrics {
+  fencer_name: string;
+  timeframe: "30d" | "90d" | "season" | "all";
+  start_date: string | null;
+  summary: {
+    bouts_count: number;
+    total_touches: number;
+    touches_for: number;
+    touches_against: number;
+    touch_win_pct: number;
+    needs_verification_count: number;
+    top_error_habit: string | null;
+    top_positive_habit: string | null;
+  };
+  habit_errors: {
+    habit_tag: string;
+    count: number;
+    pct_of_touches_against: number;
+  }[];
+  positive_habits: {
+    habit_tag: string;
+    count: number;
+    pct_of_touches_for: number;
+  }[];
+  top_error_tags: string[];
+  habit_trend_series: {
+    bout_id: string;
+    bout_date: string;
+    opponent_name: string;
+    label: string;
+    counts: Record<string, number>;
+  }[];
+  strip_zones: {
+    strip_zone: StripZone;
+    touches_for: number;
+    touches_against: number;
+    total: number;
+    win_pct: number;
+  }[];
+  error_type_totals: {
+    tactical: number;
+    execution: number;
+    both: number;
+    total: number;
+    tactical_pct: number;
+    execution_pct: number;
+    both_pct: number;
+  };
+  error_ratio_series: {
+    bout_id: string;
+    bout_date: string;
+    opponent_name: string;
+    label: string;
+    tactical: number;
+    execution: number;
+    both: number;
+    tactical_pct: number;
+    execution_pct: number;
+    both_pct: number;
+  }[];
+}
+
+export interface RematchCue {
+  cue_title: string;
+  strip_zone: string;
+  execution_detail: string;
+}
+
+export interface OpponentScoutingCard {
+  opponent: {
+    id: number;
+    name: string;
+    handedness: "Right" | "Left";
+    bouts_count: number;
+    wins: number;
+    losses: number;
+    draws: number;
+    record_label: string;
+    last_bout_date: string | null;
+    last_tournament: string | null;
+  };
+  dossier: {
+    opponent_id: number;
+    opponent_style_profile: string;
+    evolution_and_adjustments: string;
+    what_has_worked: string[];
+    traps_to_avoid: string[];
+    rematch_game_plan: RematchCue[];
+    updated_at: string;
+  } | null;
+  top_tendencies: { tag: string; count: number }[];
+  bouts: BoutSummary[];
+}

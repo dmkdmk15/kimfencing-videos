@@ -1,0 +1,21 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      PORT: "8080"
+      DATABASE_URL: "sqlite:////app/data/kimfencing.db"
+      TEMP_STORAGE_DIR: "/tmp/kimfencing_media"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-4-hydrogen}"
+    volumes:
+      - ./data:/app/data
+      - kimfencing_tmp:/tmp/kimfencing_media
+    restart: unless-stopped
+
+volumes:
+  kimfencing_tmp:

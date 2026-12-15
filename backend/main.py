@@ -1,0 +1,538 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, AsyncIterator, Optional
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.auth import (
+    ensure_fresh_access_token,
+    get_repo,
+    get_settings,
+    require_family_user,
+    router as auth_router,
+)
+from backend.config import Settings
+from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingRepository
+from backend.schemas import (
+    BoutMetadataInput,
+    FencerCreateInput,
+    TouchPatchInput,
+)
+from backend.services.gemini_service import GeminiFencingService
+from backend.services.http_client import HttpTransportProtocol, Urllib3HttpTransport
+from backend.services.photos_picker import PhotosPickerClient, sanitize_filename
+from backend.services.pipeline import TwoStagePipeline
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
+OFFLINE_STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _resolve_static_dir() -> Path:
+    if (FRONTEND_DIST_DIR / "index.html").is_file():
+        return FRONTEND_DIST_DIR
+    return OFFLINE_STATIC_DIR
+
+
+def get_pipeline(request: Request) -> TwoStagePipeline:
+    return request.app.state.pipeline
+
+
+def get_picker_client(request: Request) -> PhotosPickerClient:
+    return request.app.state.picker_client
+
+
+def create_app(
+    *,
+    settings: Optional[Settings] = None,
+    repo: Optional[FencingRepositoryProtocol] = None,
+    http_client: Optional[HttpTransportProtocol] = None,
+    gemini_client: Optional[Any] = None,
+) -> FastAPI:
+    app_settings = settings or Settings.from_env(ROOT_DIR)
+    app_repo: FencingRepositoryProtocol = repo or SQLiteFencingRepository(app_settings.database_path)
+    app_http: HttpTransportProtocol = http_client or Urllib3HttpTransport()
+    picker_client = PhotosPickerClient(app_http)
+    gemini_service = GeminiFencingService(app_settings, client=gemini_client)
+    pipeline = TwoStagePipeline(
+        settings=app_settings,
+        repo=app_repo,
+        picker_client=picker_client,
+        gemini_service=gemini_service,
+    )
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        app_repo.init_db()
+        if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
+            app_repo.seed_extra_fencers(app_settings.default_fencers)
+        pipeline.start()
+        try:
+            yield
+        finally:
+            await pipeline.stop()
+
+    app = FastAPI(
+        title="Kim Fencing Video Analyzer",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+    app.state.settings = app_settings
+    app.state.repo = app_repo
+    app.state.http_client = app_http
+    app.state.picker_client = picker_client
+    app.state.gemini_service = gemini_service
+    app.state.pipeline = pipeline
+    app.state.picker_locks: dict[str, asyncio.Lock] = {}
+
+    app.include_router(auth_router)
+
+    # --- Health ---
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "model": app_settings.gemini_model,
+            "stage2_queue_depth": pipeline.stage2_queue.qsize(),
+        }
+
+    # --- Fencers ---
+
+    @app.get("/api/fencers")
+    async def list_fencers(
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        return {"fencers": current_repo.list_fencers()}
+
+    @app.post("/api/fencers", status_code=201)
+    async def create_fencer(
+        payload: FencerCreateInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        fencer = current_repo.create_fencer(
+            name=payload.name,
+            handedness=payload.handedness,
+            club=payload.club,
+            age_categories=payload.age_categories,
+            focus_areas=payload.focus_areas,
+        )
+        return {"fencer": fencer}
+
+    # --- Google Photos Picker Workflow ---
+
+    @app.post("/api/picker/sessions")
+    async def create_picker_session(
+        metadata: BoutMetadataInput,
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+        current_picker: PhotosPickerClient = Depends(get_picker_client),
+    ) -> dict[str, Any]:
+        access_token = await ensure_fresh_access_token(
+            repo=current_repo,
+            user_session=user,
+            settings=current_settings,
+            http_client=request.app.state.http_client,
+        )
+        try:
+            session_info = await current_picker.create_session(access_token)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        current_repo.create_picker_session(
+            session_id=session_info["session_id"],
+            user_session_id=user["id"],
+            user_email=user["email"],
+            picker_uri=session_info["picker_uri"],
+            poll_interval_ms=session_info["poll_interval_ms"],
+            timeout_in_sec=session_info["timeout_in_sec"],
+            metadata=metadata.model_dump(),
+        )
+        return {
+            "sessionId": session_info["session_id"],
+            "pickerUri": session_info["picker_uri"],
+            "autocloseUri": session_info["autoclose_uri"],
+            "pollIntervalMs": session_info["poll_interval_ms"],
+            "timeoutInSec": session_info["timeout_in_sec"],
+        }
+
+    @app.get("/api/picker/sessions/{session_id}")
+    async def poll_picker_session(
+        session_id: str,
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+        current_picker: PhotosPickerClient = Depends(get_picker_client),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        locks: dict[str, asyncio.Lock] = request.app.state.picker_locks
+        lock = locks.setdefault(session_id, asyncio.Lock())
+        async with lock:
+            stored = current_repo.get_picker_session(session_id)
+            if not stored:
+                raise HTTPException(status_code=404, detail="Picker session not found.")
+            if stored["user_email"].lower() != user["email"].lower():
+                raise HTTPException(status_code=403, detail="Picker session belongs to another user.")
+
+            if stored.get("job_id"):
+                return {
+                    "sessionId": session_id,
+                    "mediaItemsSet": True,
+                    "jobId": stored["job_id"],
+                    "pollIntervalMs": stored["poll_interval_ms"],
+                }
+
+            access_token = await ensure_fresh_access_token(
+                repo=current_repo,
+                user_session=user,
+                settings=current_settings,
+                http_client=request.app.state.http_client,
+            )
+            try:
+                remote = await current_picker.get_session(access_token, session_id)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+            if not remote["media_items_set"]:
+                return {
+                    "sessionId": session_id,
+                    "mediaItemsSet": False,
+                    "jobId": None,
+                    "pollIntervalMs": remote["poll_interval_ms"],
+                    "timeoutInSec": remote["timeout_in_sec"],
+                }
+
+            try:
+                video_items = await current_picker.list_video_items(access_token, session_id)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+            if not video_items:
+                try:
+                    await current_picker.delete_session(access_token, session_id)
+                except Exception:
+                    pass
+                raise HTTPException(
+                    status_code=400,
+                    detail="No video clips were selected in Google Photos. Please select at least one bout video.",
+                )
+
+            job = current_repo.create_job(
+                user_email=user["email"],
+                metadata=stored["metadata"],
+                status="downloading",
+                status_detail=f"Downloading {len(video_items)} clip(s) from Google Photos...",
+                clip_count=len(video_items),
+                picker_session_id=session_id,
+            )
+            current_repo.mark_picker_session_queued(session_id, job["id"])
+            current_pipeline.launch_stage1_picker_download(
+                job_id=job["id"],
+                session_id=session_id,
+                access_token=access_token,
+                video_items=video_items,
+            )
+            return {
+                "sessionId": session_id,
+                "mediaItemsSet": True,
+                "jobId": job["id"],
+                "clipCount": len(video_items),
+            }
+
+    # --- Direct Local Video Upload + Jobs Queue ---
+
+    @app.post("/api/jobs/upload")
+    async def upload_local_videos(
+        fencer_name: str = Form(...),
+        opponent_name: str = Form(...),
+        opponent_handedness: str = Form("Right"),
+        fencer_side: str = Form("Left"),
+        visual_identifier: Optional[str] = Form(None),
+        tournament_event: str = Form(...),
+        final_score: Optional[str] = Form(None),
+        bout_date: Optional[str] = Form(None),
+        files: list[UploadFile] = File(...),
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        if not files:
+            raise HTTPException(status_code=400, detail="Please attach at least one video clip.")
+        metadata = BoutMetadataInput(
+            fencer_name=fencer_name,
+            opponent_name=opponent_name,
+            opponent_handedness="Left" if opponent_handedness == "Left" else "Right",
+            fencer_side="Right" if fencer_side == "Right" else "Left",
+            visual_identifier=visual_identifier,
+            tournament_event=tournament_event,
+            final_score=final_score,
+            bout_date=bout_date,
+        )
+        job = current_repo.create_job(
+            user_email=user["email"],
+            metadata=metadata.model_dump(),
+            status="downloaded",
+            status_detail="Downloaded (Queued for Analysis)",
+            clip_count=len(files),
+        )
+        raw_dir = current_settings.temp_storage_dir / job["id"] / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        saved_paths: list[str] = []
+        try:
+            for idx, upload in enumerate(files, start=1):
+                safe_name = sanitize_filename(upload.filename or f"period_{idx}.mp4", f"period_{idx}.mp4")
+                dest = raw_dir / f"{idx:02d}_{safe_name}"
+                with dest.open("wb") as out_fh:
+                    while True:
+                        chunk = await upload.read(524288)
+                        if not chunk:
+                            break
+                        out_fh.write(chunk)
+                saved_paths.append(str(dest))
+        except Exception as exc:
+            shutil.rmtree(current_settings.temp_storage_dir / job["id"], ignore_errors=True)
+            current_repo.update_job(
+                job["id"],
+                status="failed",
+                status_detail="Upload failed",
+                error_message=str(exc),
+            )
+            raise HTTPException(status_code=500, detail=f"Failed to save uploaded clips: {exc}") from exc
+
+        updated_job = current_repo.update_job(
+            job["id"],
+            status="downloaded",
+            status_detail="Downloaded (Queued for Analysis)",
+            local_files=saved_paths,
+        )
+        current_pipeline.enqueue_stage2(job["id"])
+        return {"jobId": job["id"], "job": updated_job}
+
+    @app.get("/api/jobs")
+    async def list_jobs(
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        return {"jobs": current_repo.list_jobs(limit=50)}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    async def retry_job(
+        job_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        job = current_repo.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job["status"] != "failed":
+            raise HTTPException(status_code=400, detail="Only failed jobs can be retried.")
+        local_files = job.get("local_files") or []
+        if not local_files or not all(Path(p).is_file() for p in local_files):
+            raise HTTPException(
+                status_code=400,
+                detail="Source clips are no longer on disk. Please re-select the videos from Google Photos.",
+            )
+        updated = current_repo.update_job(
+            job_id,
+            status="downloaded",
+            status_detail="Downloaded (Queued for Analysis)",
+            clear_error=True,
+        )
+        current_pipeline.enqueue_stage2(job_id)
+        return {"job": updated}
+
+    @app.delete("/api/jobs/{job_id}")
+    async def delete_job(
+        job_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, bool]:
+        job = current_repo.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job["status"] in ("downloading", "compressing", "analyzing", "updating_dossier"):
+            raise HTTPException(status_code=400, detail="Cannot delete a job currently executing.")
+        shutil.rmtree(current_settings.temp_storage_dir / job_id, ignore_errors=True)
+        current_repo.delete_job(job_id)
+        return {"ok": True}
+
+    # --- Bout Library & Inline Touch Editing ---
+
+    @app.get("/api/bouts")
+    async def list_bouts(
+        fencer: Optional[str] = Query(default=None),
+        opponent: Optional[str] = Query(default=None),
+        date_from: Optional[str] = Query(default=None),
+        date_to: Optional[str] = Query(default=None),
+        needs_verification: bool = Query(default=False),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        bouts = current_repo.list_bouts(
+            fencer_name=fencer,
+            opponent_query=opponent,
+            date_from=date_from,
+            date_to=date_to,
+            needs_verification_only=needs_verification,
+        )
+        return {"bouts": bouts}
+
+    @app.get("/api/bouts/{bout_id}")
+    async def get_bout(
+        bout_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        bout = current_repo.get_bout(bout_id)
+        if not bout:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        return {"bout": bout}
+
+    @app.patch("/api/bouts/{bout_id}/touches/{touch_id}")
+    async def patch_touch(
+        bout_id: str,
+        touch_id: int,
+        payload: TouchPatchInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        updates = payload.model_dump(exclude_unset=True)
+        touch = current_repo.update_touch(bout_id, touch_id, updates)
+        if not touch:
+            raise HTTPException(status_code=404, detail="Touch not found for bout.")
+        bout = current_repo.get_bout(bout_id)
+        return {"touch": touch, "bout": bout}
+
+    @app.post("/api/bouts/{bout_id}/resynthesize-dossier")
+    async def resynthesize_bout_dossier(
+        bout_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        bout = current_repo.get_bout(bout_id)
+        if not bout:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        try:
+            card = await current_pipeline.resynthesize_opponent_dossier(
+                opponent_id=bout["opponent_id"],
+                latest_bout=bout,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to re-synthesize opponent dossier: {exc}") from exc
+        return {"scouting_card": card}
+
+    @app.delete("/api/bouts/{bout_id}")
+    async def delete_bout(
+        bout_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, bool]:
+        if not current_repo.delete_bout(bout_id):
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        return {"ok": True}
+
+    # --- Habit & Trend Dashboard ---
+
+    @app.get("/api/dashboard")
+    async def get_dashboard(
+        fencer: Optional[str] = Query(default=None),
+        timeframe: str = Query(default="all", pattern="^(30d|90d|season|all)$"),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        metrics = current_repo.get_dashboard_metrics(fencer_name=fencer, timeframe=timeframe)
+        return metrics
+
+    # --- Opponent Scouting Dossiers ---
+
+    @app.get("/api/opponents")
+    async def list_opponents(
+        q: str = Query(default=""),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        return {"opponents": current_repo.list_opponents(query=q)}
+
+    @app.get("/api/opponents/{opponent_id}")
+    async def get_opponent_scouting_card(
+        opponent_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        card = current_repo.get_opponent_scouting_card(opponent_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="Opponent not found.")
+        return card
+
+    @app.post("/api/opponents/{opponent_id}/resynthesize")
+    async def resynthesize_opponent(
+        opponent_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        try:
+            card = await current_pipeline.resynthesize_opponent_dossier(opponent_id=opponent_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to re-synthesize opponent dossier: {exc}") from exc
+        return {"scouting_card": card}
+
+    # --- Static Frontend Serving ---
+
+    static_dir = _resolve_static_dir()
+    assets_dir = static_dir / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    def _serve_index(status_code: int = 200) -> HTMLResponse:
+        resolved = _resolve_static_dir()
+        index_path = resolved / "index.html"
+        if not index_path.is_file():
+            return HTMLResponse("<h1>Frontend build missing</h1>", status_code=status_code)
+        return HTMLResponse(index_path.read_text(encoding="utf-8"), status_code=status_code)
+
+    @app.get("/forbidden", include_in_schema=False)
+    async def forbidden_page() -> HTMLResponse:
+        return _serve_index(status_code=403)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa_fallback(full_path: str) -> Any:
+        if full_path.startswith("api/"):
+            return JSONResponse({"detail": "API endpoint not found."}, status_code=404)
+        resolved = _resolve_static_dir()
+        if full_path:
+            candidate = (resolved / full_path).resolve()
+            try:
+                candidate.relative_to(resolved.resolve())
+                if candidate.is_file():
+                    return FileResponse(str(candidate))
+            except ValueError:
+                pass
+        return _serve_index(status_code=200)
+
+    return app
+
+
+app = create_app()

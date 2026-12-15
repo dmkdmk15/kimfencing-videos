@@ -1,0 +1,1406 @@
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterator, Optional, Protocol
+
+from backend.schemas import (
+    NEGATIVE_HABIT_TAGS,
+    POSITIVE_HABIT_TAGS,
+    BoutAnalysisOutput,
+    OpponentDossierOutput,
+    StripZone,
+)
+
+DEFAULT_FENCER_SEEDS = [
+    {
+        "name": "Rylie Kim",
+        "handedness": "Right",
+        "club": "Maximum Fencing Club",
+        "age_categories": "Y12 / Y14 Women's Foil",
+        "focus_areas": (
+            "Maintaining compact chest-height parry-ripostes on defense (avoiding high panic parries), "
+            "disrupting withdrawn-arm marches in the middle third (false counterattacks / Attack-in-Preparation), "
+            "breaking predictable single-tempo off-the-line rushes, and accelerating finishes from full lunge "
+            "distance rather than collapsing into infighting at the opponent's back line."
+        ),
+    },
+    {
+        "name": "Natalie Kim",
+        "handedness": "Right",
+        "club": "Maximum Fencing Club",
+        "age_categories": "Y14 / Cadet / Junior / Div I-A Women's Foil",
+        "focus_areas": (
+            "Tactical adaptability across age categories, strip-zone efficiency, and opponent-specific DE preparation."
+        ),
+    },
+]
+
+SCORE_PAIR_RE = re.compile(r"(\d+)\s*[-–:]\s*(\d+)")
+
+
+def utcnow_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def parse_bout_outcome(
+    final_score: Optional[str],
+    touches_for: int,
+    touches_against: int,
+) -> Optional[str]:
+    """Return 'W', 'L', or 'D'/None from explicit final score or touch tally."""
+    if final_score:
+        match = SCORE_PAIR_RE.search(final_score)
+        if match:
+            our_score = int(match.group(1))
+            opp_score = int(match.group(2))
+            if our_score > opp_score:
+                return "W"
+            if opp_score > our_score:
+                return "L"
+    if touches_for > touches_against:
+        return "W"
+    if touches_against > touches_for:
+        return "L"
+    return None
+
+
+def compute_timeframe_start(timeframe: str, reference_date: Optional[date] = None) -> Optional[str]:
+    today = reference_date or datetime.now(timezone.utc).date()
+    tf = (timeframe or "all").lower()
+    if tf == "30d":
+        return (today - timedelta(days=30)).isoformat()
+    if tf == "90d":
+        return (today - timedelta(days=90)).isoformat()
+    if tf == "season":
+        # USA Fencing competitive season begins August 1 each year.
+        season_year = today.year if today.month >= 8 else today.year - 1
+        return date(season_year, 8, 1).isoformat()
+    return None
+
+
+class FencingRepositoryProtocol(Protocol):
+    def init_db(self) -> None: ...
+    def create_user_session(
+        self,
+        *,
+        session_id: str,
+        email: str,
+        name: str,
+        picture: str,
+        access_token: str,
+        refresh_token: Optional[str],
+        token_expires_at: Optional[str],
+        scopes: str,
+        expires_at: str,
+    ) -> dict[str, Any]: ...
+    def get_user_session(self, session_id: str) -> Optional[dict[str, Any]]: ...
+    def update_user_session_tokens(
+        self,
+        session_id: str,
+        *,
+        access_token: str,
+        token_expires_at: Optional[str],
+        refresh_token: Optional[str] = None,
+    ) -> None: ...
+    def delete_user_session(self, session_id: str) -> None: ...
+    def list_fencers(self) -> list[dict[str, Any]]: ...
+    def get_fencer_by_name(self, name: str) -> Optional[dict[str, Any]]: ...
+    def create_fencer(
+        self,
+        *,
+        name: str,
+        handedness: str,
+        club: str,
+        age_categories: str,
+        focus_areas: str,
+    ) -> dict[str, Any]: ...
+    def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
+    def list_opponents(self, query: str = "") -> list[dict[str, Any]]: ...
+    def create_picker_session(
+        self,
+        *,
+        session_id: str,
+        user_session_id: str,
+        user_email: str,
+        picker_uri: str,
+        poll_interval_ms: int,
+        timeout_in_sec: int,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]: ...
+    def get_picker_session(self, session_id: str) -> Optional[dict[str, Any]]: ...
+    def mark_picker_session_queued(self, session_id: str, job_id: str) -> None: ...
+    def create_job(
+        self,
+        *,
+        user_email: str,
+        metadata: dict[str, Any],
+        status: str,
+        status_detail: str,
+        clip_count: int = 0,
+        picker_session_id: Optional[str] = None,
+        local_files: Optional[list[str]] = None,
+    ) -> dict[str, Any]: ...
+    def get_job(self, job_id: str) -> Optional[dict[str, Any]]: ...
+    def list_jobs(self, limit: int = 40) -> list[dict[str, Any]]: ...
+    def list_recoverable_stage2_job_ids(self) -> list[str]: ...
+    def update_job(
+        self,
+        job_id: str,
+        *,
+        status: Optional[str] = None,
+        status_detail: Optional[str] = None,
+        error_message: Optional[str] = None,
+        clear_error: bool = False,
+        clip_count: Optional[int] = None,
+        local_files: Optional[list[str]] = None,
+        bout_id: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]: ...
+    def delete_job(self, job_id: str) -> bool: ...
+    def create_bout_from_analysis(
+        self,
+        *,
+        job_id: Optional[str],
+        metadata: dict[str, Any],
+        clip_filenames: list[str],
+        analysis: BoutAnalysisOutput,
+    ) -> dict[str, Any]: ...
+    def list_bouts(
+        self,
+        *,
+        fencer_name: Optional[str] = None,
+        opponent_query: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        needs_verification_only: bool = False,
+    ) -> list[dict[str, Any]]: ...
+    def get_bout(self, bout_id: str) -> Optional[dict[str, Any]]: ...
+    def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+    def delete_bout(self, bout_id: str) -> bool: ...
+    def get_dashboard_metrics(self, fencer_name: Optional[str] = None, timeframe: str = "all") -> dict[str, Any]: ...
+    def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
+    def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]: ...
+    def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
+    def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]: ...
+
+
+class SQLiteFencingRepository:
+    """Clean SQLite repository using WAL mode; designed to swap cleanly to PostgreSQL/Firestore."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        if str(self.db_path) != ":memory:":
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys = ON;")
+            if str(self.db_path) != ":memory:":
+                conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def init_db(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS user_sessions (
+                    id TEXT PRIMARY KEY,
+                    email TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    picture TEXT NOT NULL DEFAULT '',
+                    access_token TEXT NOT NULL,
+                    refresh_token TEXT,
+                    token_expires_at TEXT,
+                    scopes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS fencers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    handedness TEXT NOT NULL DEFAULT 'Right',
+                    club TEXT NOT NULL DEFAULT 'Maximum Fencing Club',
+                    age_categories TEXT NOT NULL DEFAULT '',
+                    focus_areas TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS opponents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    handedness TEXT NOT NULL DEFAULT 'Right',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS opponent_dossiers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    opponent_id INTEGER NOT NULL UNIQUE REFERENCES opponents(id) ON DELETE CASCADE,
+                    opponent_style_profile TEXT NOT NULL,
+                    evolution_and_adjustments TEXT NOT NULL,
+                    what_has_worked_json TEXT NOT NULL,
+                    traps_to_avoid_json TEXT NOT NULL,
+                    rematch_game_plan_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS picker_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    user_session_id TEXT NOT NULL,
+                    user_email TEXT NOT NULL,
+                    picker_uri TEXT NOT NULL,
+                    poll_interval_ms INTEGER NOT NULL DEFAULT 3000,
+                    timeout_in_sec INTEGER NOT NULL DEFAULT 1800,
+                    media_items_set INTEGER NOT NULL DEFAULT 0,
+                    metadata_json TEXT NOT NULL,
+                    job_id TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS analysis_jobs (
+                    id TEXT PRIMARY KEY,
+                    picker_session_id TEXT,
+                    user_email TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    status_detail TEXT NOT NULL,
+                    error_message TEXT,
+                    clip_count INTEGER NOT NULL DEFAULT 0,
+                    metadata_json TEXT NOT NULL,
+                    local_files_json TEXT NOT NULL DEFAULT '[]',
+                    bout_id TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS bouts (
+                    id TEXT PRIMARY KEY,
+                    job_id TEXT,
+                    fencer_name TEXT NOT NULL,
+                    opponent_id INTEGER NOT NULL REFERENCES opponents(id) ON DELETE RESTRICT,
+                    opponent_name TEXT NOT NULL,
+                    opponent_handedness TEXT NOT NULL,
+                    fencer_side TEXT NOT NULL,
+                    visual_identifier TEXT,
+                    tournament_event TEXT NOT NULL,
+                    final_score TEXT,
+                    bout_date TEXT NOT NULL,
+                    clip_filenames_json TEXT NOT NULL DEFAULT '[]',
+                    bout_summary TEXT NOT NULL,
+                    what_worked_json TEXT NOT NULL,
+                    tactical_mistakes_json TEXT NOT NULL,
+                    execution_errors_json TEXT NOT NULL,
+                    opponent_adjustments_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bouts_fencer_date ON bouts(fencer_name, bout_date DESC);
+                CREATE INDEX IF NOT EXISTS idx_bouts_opponent ON bouts(opponent_id);
+
+                CREATE TABLE IF NOT EXISTS touches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    bout_id TEXT NOT NULL REFERENCES bouts(id) ON DELETE CASCADE,
+                    touch_order INTEGER NOT NULL,
+                    period INTEGER NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    score_before TEXT,
+                    strip_zone TEXT NOT NULL,
+                    phase TEXT NOT NULL,
+                    result TEXT NOT NULL,
+                    error_type TEXT NOT NULL,
+                    habit_tag TEXT NOT NULL,
+                    opp_tendency TEXT,
+                    action_summary TEXT NOT NULL,
+                    needs_verification INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_touches_bout ON touches(bout_id, touch_order);
+                """
+            )
+            now = utcnow_iso()
+            for seed in DEFAULT_FENCER_SEEDS:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        seed["name"],
+                        seed["handedness"],
+                        seed["club"],
+                        seed["age_categories"],
+                        seed["focus_areas"],
+                        now,
+                    ),
+                )
+
+    def seed_extra_fencers(self, names: list[str]) -> None:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            for raw_name in names:
+                name = raw_name.strip()
+                if not name:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
+                    VALUES (?, 'Right', 'Maximum Fencing Club', 'Women''s Foil', '', ?)
+                    """,
+                    (name, now),
+                )
+
+    # --- User Sessions ---
+
+    def create_user_session(
+        self,
+        *,
+        session_id: str,
+        email: str,
+        name: str,
+        picture: str,
+        access_token: str,
+        refresh_token: Optional[str],
+        token_expires_at: Optional[str],
+        scopes: str,
+        expires_at: str,
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_sessions (
+                    id, email, name, picture, access_token, refresh_token,
+                    token_expires_at, scopes, created_at, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    email.lower(),
+                    name,
+                    picture,
+                    access_token,
+                    refresh_token,
+                    token_expires_at,
+                    scopes,
+                    now,
+                    expires_at,
+                ),
+            )
+            row = conn.execute("SELECT * FROM user_sessions WHERE id = ?", (session_id,)).fetchone()
+            return dict(row)
+
+    def get_user_session(self, session_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM user_sessions WHERE id = ?", (session_id,)).fetchone()
+            return dict(row) if row else None
+
+    def update_user_session_tokens(
+        self,
+        session_id: str,
+        *,
+        access_token: str,
+        token_expires_at: Optional[str],
+        refresh_token: Optional[str] = None,
+    ) -> None:
+        with self._connect() as conn:
+            if refresh_token:
+                conn.execute(
+                    """
+                    UPDATE user_sessions
+                    SET access_token = ?, token_expires_at = ?, refresh_token = ?
+                    WHERE id = ?
+                    """,
+                    (access_token, token_expires_at, refresh_token, session_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE user_sessions
+                    SET access_token = ?, token_expires_at = ?
+                    WHERE id = ?
+                    """,
+                    (access_token, token_expires_at, session_id),
+                )
+
+    def delete_user_session(self, session_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM user_sessions WHERE id = ?", (session_id,))
+
+    # --- Fencers ---
+
+    def list_fencers(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM fencers ORDER BY id ASC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_fencer_by_name(self, name: str) -> Optional[dict[str, Any]]:
+        cleaned = name.strip()
+        if not cleaned:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM fencers WHERE LOWER(name) = LOWER(?)",
+                (cleaned,),
+            ).fetchone()
+            if row:
+                return dict(row)
+            # Match first name alias (e.g. "Rylie" -> "Rylie Kim") when unambiguous
+            rows = conn.execute(
+                "SELECT * FROM fencers WHERE LOWER(name) LIKE LOWER(?)",
+                (f"{cleaned} %",),
+            ).fetchall()
+            if len(rows) == 1:
+                return dict(rows[0])
+            return None
+
+    def create_fencer(
+        self,
+        *,
+        name: str,
+        handedness: str,
+        club: str,
+        age_categories: str,
+        focus_areas: str,
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        cleaned = name.strip()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM fencers WHERE LOWER(name) = LOWER(?)",
+                (cleaned,),
+            ).fetchone()
+            if existing:
+                return dict(existing)
+            cursor = conn.execute(
+                """
+                INSERT INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (cleaned, handedness, club.strip(), age_categories.strip(), focus_areas.strip(), now),
+            )
+            row = conn.execute("SELECT * FROM fencers WHERE id = ?", (cursor.lastrowid,)).fetchone()
+            return dict(row)
+
+    # --- Opponents ---
+
+    def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]:
+        cleaned = " ".join(name.strip().split())
+        now = utcnow_iso()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM opponents WHERE LOWER(name) = LOWER(?)",
+                (cleaned,),
+            ).fetchone()
+            if row:
+                if handedness in ("Right", "Left") and row["handedness"] != handedness:
+                    conn.execute(
+                        "UPDATE opponents SET handedness = ?, updated_at = ? WHERE id = ?",
+                        (handedness, now, row["id"]),
+                    )
+                    row = conn.execute("SELECT * FROM opponents WHERE id = ?", (row["id"],)).fetchone()
+                return dict(row)
+            cursor = conn.execute(
+                """
+                INSERT INTO opponents (name, handedness, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (cleaned, handedness if handedness in ("Right", "Left") else "Right", now, now),
+            )
+            row = conn.execute("SELECT * FROM opponents WHERE id = ?", (cursor.lastrowid,)).fetchone()
+            return dict(row)
+
+    def _compute_h2h_for_opponent(self, conn: sqlite3.Connection, opponent_id: int) -> dict[str, Any]:
+        bouts = conn.execute(
+            """
+            SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
+                   SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                   SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+            FROM bouts b
+            LEFT JOIN touches t ON t.bout_id = b.id
+            WHERE b.opponent_id = ?
+            GROUP BY b.id
+            ORDER BY b.bout_date DESC, b.created_at DESC
+            """,
+            (opponent_id,),
+        ).fetchall()
+        wins = 0
+        losses = 0
+        draws = 0
+        for b in bouts:
+            outcome = parse_bout_outcome(b["final_score"], b["touches_for"] or 0, b["touches_against"] or 0)
+            if outcome == "W":
+                wins += 1
+            elif outcome == "L":
+                losses += 1
+            else:
+                draws += 1
+        last_bout = bouts[0] if bouts else None
+        return {
+            "bouts_count": len(bouts),
+            "wins": wins,
+            "losses": losses,
+            "draws": draws,
+            "record_label": f"{wins}-{losses}" + (f"-{draws}" if draws else ""),
+            "last_bout_date": last_bout["bout_date"] if last_bout else None,
+            "last_tournament": last_bout["tournament_event"] if last_bout else None,
+        }
+
+    def list_opponents(self, query: str = "") -> list[dict[str, Any]]:
+        cleaned = query.strip()
+        with self._connect() as conn:
+            if cleaned:
+                rows = conn.execute(
+                    """
+                    SELECT o.*, d.id AS dossier_id, d.opponent_style_profile, d.updated_at AS dossier_updated_at
+                    FROM opponents o
+                    LEFT JOIN opponent_dossiers d ON d.opponent_id = o.id
+                    WHERE LOWER(o.name) LIKE LOWER(?)
+                    ORDER BY o.updated_at DESC, o.name ASC
+                    """,
+                    (f"%{cleaned}%",),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT o.*, d.id AS dossier_id, d.opponent_style_profile, d.updated_at AS dossier_updated_at
+                    FROM opponents o
+                    LEFT JOIN opponent_dossiers d ON d.opponent_id = o.id
+                    ORDER BY o.updated_at DESC, o.name ASC
+                    """
+                ).fetchall()
+            results: list[dict[str, Any]] = []
+            for row in rows:
+                h2h = self._compute_h2h_for_opponent(conn, row["id"])
+                results.append(
+                    {
+                        "id": row["id"],
+                        "name": row["name"],
+                        "handedness": row["handedness"],
+                        "has_dossier": row["dossier_id"] is not None,
+                        "style_preview": row["opponent_style_profile"] or "",
+                        "dossier_updated_at": row["dossier_updated_at"],
+                        **h2h,
+                    }
+                )
+            return results
+
+    # --- Picker Sessions & Jobs ---
+
+    def create_picker_session(
+        self,
+        *,
+        session_id: str,
+        user_session_id: str,
+        user_email: str,
+        picker_uri: str,
+        poll_interval_ms: int,
+        timeout_in_sec: int,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO picker_sessions (
+                    session_id, user_session_id, user_email, picker_uri,
+                    poll_interval_ms, timeout_in_sec, media_items_set,
+                    metadata_json, job_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?)
+                """,
+                (
+                    session_id,
+                    user_session_id,
+                    user_email,
+                    picker_uri,
+                    poll_interval_ms,
+                    timeout_in_sec,
+                    json.dumps(metadata),
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM picker_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            return self._row_to_picker_session(row)
+
+    def get_picker_session(self, session_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM picker_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            return self._row_to_picker_session(row) if row else None
+
+    def mark_picker_session_queued(self, session_id: str, job_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE picker_sessions SET media_items_set = 1, job_id = ? WHERE session_id = ?",
+                (job_id, session_id),
+            )
+
+    def _row_to_picker_session(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "session_id": row["session_id"],
+            "user_session_id": row["user_session_id"],
+            "user_email": row["user_email"],
+            "picker_uri": row["picker_uri"],
+            "poll_interval_ms": row["poll_interval_ms"],
+            "timeout_in_sec": row["timeout_in_sec"],
+            "media_items_set": bool(row["media_items_set"]),
+            "metadata": json.loads(row["metadata_json"]),
+            "job_id": row["job_id"],
+            "created_at": row["created_at"],
+        }
+
+    def create_job(
+        self,
+        *,
+        user_email: str,
+        metadata: dict[str, Any],
+        status: str,
+        status_detail: str,
+        clip_count: int = 0,
+        picker_session_id: Optional[str] = None,
+        local_files: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        job_id = str(uuid.uuid4())
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO analysis_jobs (
+                    id, picker_session_id, user_email, status, status_detail,
+                    error_message, clip_count, metadata_json, local_files_json,
+                    bout_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?)
+                """,
+                (
+                    job_id,
+                    picker_session_id,
+                    user_email,
+                    status,
+                    status_detail,
+                    clip_count,
+                    json.dumps(metadata),
+                    json.dumps(local_files or []),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id = ?", (job_id,)).fetchone()
+            return self._row_to_job(row)
+
+    def get_job(self, job_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id = ?", (job_id,)).fetchone()
+            return self._row_to_job(row) if row else None
+
+    def list_jobs(self, limit: int = 40) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT j.*, b.opponent_id
+                FROM analysis_jobs j
+                LEFT JOIN bouts b ON b.id = j.bout_id
+                ORDER BY j.created_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [self._row_to_job(r) for r in rows]
+
+    def list_recoverable_stage2_job_ids(self) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id FROM analysis_jobs
+                WHERE status IN ('downloaded', 'compressing', 'analyzing', 'updating_dossier')
+                ORDER BY created_at ASC
+                """
+            ).fetchall()
+            return [r["id"] for r in rows]
+
+    def update_job(
+        self,
+        job_id: str,
+        *,
+        status: Optional[str] = None,
+        status_detail: Optional[str] = None,
+        error_message: Optional[str] = None,
+        clear_error: bool = False,
+        clip_count: Optional[int] = None,
+        local_files: Optional[list[str]] = None,
+        bout_id: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        updates: list[str] = ["updated_at = ?"]
+        params: list[Any] = [utcnow_iso()]
+        if status is not None:
+            updates.append("status = ?")
+            params.append(status)
+        if status_detail is not None:
+            updates.append("status_detail = ?")
+            params.append(status_detail)
+        if clear_error:
+            updates.append("error_message = NULL")
+        elif error_message is not None:
+            updates.append("error_message = ?")
+            params.append(error_message)
+        if clip_count is not None:
+            updates.append("clip_count = ?")
+            params.append(clip_count)
+        if local_files is not None:
+            updates.append("local_files_json = ?")
+            params.append(json.dumps(local_files))
+        if bout_id is not None:
+            updates.append("bout_id = ?")
+            params.append(bout_id)
+
+        params.append(job_id)
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE analysis_jobs SET {', '.join(updates)} WHERE id = ?",
+                params,
+            )
+            row = conn.execute(
+                """
+                SELECT j.*, b.opponent_id
+                FROM analysis_jobs j
+                LEFT JOIN bouts b ON b.id = j.bout_id
+                WHERE j.id = ?
+                """,
+                (job_id,),
+            ).fetchone()
+            return self._row_to_job(row) if row else None
+
+    def delete_job(self, job_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM analysis_jobs WHERE id = ?", (job_id,))
+            return cur.rowcount > 0
+
+    def _row_to_job(self, row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
+        local_files = json.loads(row["local_files_json"] or "[]")
+        return {
+            "id": row["id"],
+            "picker_session_id": row["picker_session_id"],
+            "user_email": row["user_email"],
+            "status": row["status"],
+            "status_detail": row["status_detail"],
+            "error_message": row["error_message"],
+            "clip_count": row["clip_count"],
+            "metadata": json.loads(row["metadata_json"]),
+            "local_files": local_files,
+            "can_retry": row["status"] == "failed" and len(local_files) > 0,
+            "bout_id": row["bout_id"],
+            "opponent_id": row["opponent_id"] if "opponent_id" in keys else None,
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    # --- Bouts & Touches ---
+
+    def create_bout_from_analysis(
+        self,
+        *,
+        job_id: Optional[str],
+        metadata: dict[str, Any],
+        clip_filenames: list[str],
+        analysis: BoutAnalysisOutput,
+    ) -> dict[str, Any]:
+        opponent = self.get_or_create_opponent(
+            metadata["opponent_name"],
+            metadata.get("opponent_handedness", "Right"),
+        )
+        bout_id = str(uuid.uuid4())
+        now = utcnow_iso()
+        bout_date = (metadata.get("bout_date") or "").strip() or datetime.now(timezone.utc).date().isoformat()
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO bouts (
+                    id, job_id, fencer_name, opponent_id, opponent_name,
+                    opponent_handedness, fencer_side, visual_identifier,
+                    tournament_event, final_score, bout_date, clip_filenames_json,
+                    bout_summary, what_worked_json, tactical_mistakes_json,
+                    execution_errors_json, opponent_adjustments_json,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bout_id,
+                    job_id,
+                    metadata["fencer_name"].strip(),
+                    opponent["id"],
+                    opponent["name"],
+                    opponent["handedness"],
+                    metadata.get("fencer_side", "Left"),
+                    metadata.get("visual_identifier"),
+                    metadata["tournament_event"].strip(),
+                    metadata.get("final_score"),
+                    bout_date,
+                    json.dumps(clip_filenames),
+                    analysis.bout_summary,
+                    json.dumps(analysis.what_worked),
+                    json.dumps(analysis.tactical_mistakes),
+                    json.dumps(analysis.execution_errors),
+                    json.dumps(analysis.opponent_adjustments),
+                    now,
+                    now,
+                ),
+            )
+            for idx, touch in enumerate(analysis.touches, start=1):
+                conn.execute(
+                    """
+                    INSERT INTO touches (
+                        bout_id, touch_order, period, timestamp, score_before,
+                        strip_zone, phase, result, error_type, habit_tag,
+                        opp_tendency, action_summary, needs_verification, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        bout_id,
+                        idx,
+                        touch.period,
+                        touch.timestamp,
+                        touch.score_before,
+                        touch.strip_zone.value,
+                        touch.phase.value,
+                        touch.result.value,
+                        touch.error_type.value,
+                        touch.habit_tag.value,
+                        touch.opp_tendency,
+                        touch.action_summary,
+                        1 if touch.needs_verification else 0,
+                        now,
+                    ),
+                )
+            conn.execute(
+                "UPDATE opponents SET updated_at = ? WHERE id = ?",
+                (now, opponent["id"]),
+            )
+        return self.get_bout(bout_id)  # type: ignore[return-value]
+
+    def list_bouts(
+        self,
+        *,
+        fencer_name: Optional[str] = None,
+        opponent_query: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        needs_verification_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if fencer_name and fencer_name.lower() != "all":
+            clauses.append("LOWER(b.fencer_name) = LOWER(?)")
+            params.append(fencer_name.strip())
+        if opponent_query and opponent_query.strip():
+            clauses.append("LOWER(b.opponent_name) LIKE LOWER(?)")
+            params.append(f"%{opponent_query.strip()}%")
+        if date_from and date_from.strip():
+            clauses.append("b.bout_date >= ?")
+            params.append(date_from.strip())
+        if date_to and date_to.strip():
+            clauses.append("b.bout_date <= ?")
+            params.append(date_to.strip())
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        having_sql = "HAVING verification_count > 0" if needs_verification_only else ""
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT b.*,
+                       COUNT(t.id) AS touch_count,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
+                       SUM(CASE WHEN t.needs_verification = 1 THEN 1 ELSE 0 END) AS verification_count,
+                       SUM(CASE WHEN t.error_type IN ('tactical', 'both') THEN 1 ELSE 0 END) AS tactical_touch_errors,
+                       SUM(CASE WHEN t.error_type IN ('execution', 'both') THEN 1 ELSE 0 END) AS execution_touch_errors
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                {where_sql}
+                GROUP BY b.id
+                {having_sql}
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                params,
+            ).fetchall()
+            results: list[dict[str, Any]] = []
+            for r in rows:
+                item = self._row_to_bout_summary(r)
+                results.append(item)
+            return results
+
+    def get_bout(self, bout_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bouts WHERE id = ?", (bout_id,)).fetchone()
+            if not row:
+                return None
+            touches_rows = conn.execute(
+                "SELECT * FROM touches WHERE bout_id = ? ORDER BY touch_order ASC, id ASC",
+                (bout_id,),
+            ).fetchall()
+            touches = [self._row_to_touch(t) for t in touches_rows]
+            touches_for = sum(1 for t in touches if t["result"] == "touch_for")
+            touches_against = sum(1 for t in touches if t["result"] == "touch_against")
+            verification_count = sum(1 for t in touches if t["needs_verification"])
+            tactical_touch_errors = sum(
+                1 for t in touches if t["error_type"] in ("tactical", "both")
+            )
+            execution_touch_errors = sum(
+                1 for t in touches if t["error_type"] in ("execution", "both")
+            )
+            return {
+                "id": row["id"],
+                "job_id": row["job_id"],
+                "fencer_name": row["fencer_name"],
+                "opponent_id": row["opponent_id"],
+                "opponent_name": row["opponent_name"],
+                "opponent_handedness": row["opponent_handedness"],
+                "fencer_side": row["fencer_side"],
+                "visual_identifier": row["visual_identifier"],
+                "tournament_event": row["tournament_event"],
+                "final_score": row["final_score"],
+                "bout_date": row["bout_date"],
+                "clip_filenames": json.loads(row["clip_filenames_json"] or "[]"),
+                "bout_summary": row["bout_summary"],
+                "what_worked": json.loads(row["what_worked_json"] or "[]"),
+                "tactical_mistakes": json.loads(row["tactical_mistakes_json"] or "[]"),
+                "execution_errors": json.loads(row["execution_errors_json"] or "[]"),
+                "opponent_adjustments": json.loads(row["opponent_adjustments_json"] or "[]"),
+                "touches": touches,
+                "touch_count": len(touches),
+                "touches_for": touches_for,
+                "touches_against": touches_against,
+                "verification_count": verification_count,
+                "tactical_touch_errors": tactical_touch_errors,
+                "execution_touch_errors": execution_touch_errors,
+                "outcome": parse_bout_outcome(row["final_score"], touches_for, touches_against),
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            }
+
+    def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
+        allowed_fields = {
+            "result",
+            "habit_tag",
+            "error_type",
+            "action_summary",
+            "needs_verification",
+            "strip_zone",
+            "phase",
+        }
+        set_clauses: list[str] = []
+        params: list[Any] = []
+        now = utcnow_iso()
+        for key, value in updates.items():
+            if key not in allowed_fields or value is None:
+                continue
+            if key == "needs_verification":
+                set_clauses.append("needs_verification = ?")
+                params.append(1 if bool(value) else 0)
+            else:
+                set_clauses.append(f"{key} = ?")
+                params.append(value.value if hasattr(value, "value") else value)
+
+        if not set_clauses:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT * FROM touches WHERE id = ? AND bout_id = ?",
+                    (touch_id, bout_id),
+                ).fetchone()
+                return self._row_to_touch(row) if row else None
+
+        set_clauses.append("updated_at = ?")
+        params.append(now)
+        params.extend([touch_id, bout_id])
+
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"UPDATE touches SET {', '.join(set_clauses)} WHERE id = ? AND bout_id = ?",
+                params,
+            )
+            if cur.rowcount == 0:
+                return None
+            conn.execute("UPDATE bouts SET updated_at = ? WHERE id = ?", (now, bout_id))
+            row = conn.execute(
+                "SELECT * FROM touches WHERE id = ? AND bout_id = ?",
+                (touch_id, bout_id),
+            ).fetchone()
+            return self._row_to_touch(row)
+
+    def delete_bout(self, bout_id: str) -> bool:
+        with self._connect() as conn:
+            conn.execute("UPDATE analysis_jobs SET bout_id = NULL WHERE bout_id = ?", (bout_id,))
+            cur = conn.execute("DELETE FROM bouts WHERE id = ?", (bout_id,))
+            return cur.rowcount > 0
+
+    def _row_to_bout_summary(self, row: sqlite3.Row) -> dict[str, Any]:
+        touches_for = row["touches_for"] or 0
+        touches_against = row["touches_against"] or 0
+        return {
+            "id": row["id"],
+            "job_id": row["job_id"],
+            "fencer_name": row["fencer_name"],
+            "opponent_id": row["opponent_id"],
+            "opponent_name": row["opponent_name"],
+            "opponent_handedness": row["opponent_handedness"],
+            "fencer_side": row["fencer_side"],
+            "visual_identifier": row["visual_identifier"],
+            "tournament_event": row["tournament_event"],
+            "final_score": row["final_score"],
+            "bout_date": row["bout_date"],
+            "bout_summary": row["bout_summary"],
+            "touch_count": row["touch_count"] or 0,
+            "touches_for": touches_for,
+            "touches_against": touches_against,
+            "verification_count": row["verification_count"] or 0,
+            "tactical_touch_errors": row["tactical_touch_errors"] or 0,
+            "execution_touch_errors": row["execution_touch_errors"] or 0,
+            "outcome": parse_bout_outcome(row["final_score"], touches_for, touches_against),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def _row_to_touch(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "bout_id": row["bout_id"],
+            "touch_order": row["touch_order"],
+            "period": row["period"],
+            "timestamp": row["timestamp"],
+            "score_before": row["score_before"],
+            "strip_zone": row["strip_zone"],
+            "phase": row["phase"],
+            "result": row["result"],
+            "error_type": row["error_type"],
+            "habit_tag": row["habit_tag"],
+            "opp_tendency": row["opp_tendency"],
+            "action_summary": row["action_summary"],
+            "needs_verification": bool(row["needs_verification"]),
+            "updated_at": row["updated_at"],
+        }
+
+    # --- Habit & Trend Dashboard ---
+
+    def get_dashboard_metrics(
+        self,
+        fencer_name: Optional[str] = None,
+        timeframe: str = "all",
+    ) -> dict[str, Any]:
+        start_date = compute_timeframe_start(timeframe)
+        clauses: list[str] = []
+        params: list[Any] = []
+        if fencer_name and fencer_name.lower() != "all":
+            clauses.append("LOWER(b.fencer_name) = LOWER(?)")
+            params.append(fencer_name.strip())
+        if start_date:
+            clauses.append("b.bout_date >= ?")
+            params.append(start_date)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            bout_rows = conn.execute(
+                f"""
+                SELECT b.id, b.bout_date, b.opponent_name, b.tournament_event, b.final_score
+                FROM bouts b
+                {where_sql}
+                ORDER BY b.bout_date ASC, b.created_at ASC
+                """,
+                params,
+            ).fetchall()
+
+            touch_rows = conn.execute(
+                f"""
+                SELECT t.*, b.bout_date, b.opponent_name, b.tournament_event
+                FROM touches t
+                JOIN bouts b ON b.id = t.bout_id
+                {where_sql}
+                ORDER BY b.bout_date ASC, b.created_at ASC, t.touch_order ASC
+                """,
+                params,
+            ).fetchall()
+
+        total_bouts = len(bout_rows)
+        total_touches = len(touch_rows)
+        touches_for = sum(1 for r in touch_rows if r["result"] == "touch_for")
+        touches_against = sum(1 for r in touch_rows if r["result"] == "touch_against")
+        needs_verification_count = sum(1 for r in touch_rows if r["needs_verification"])
+
+        # 1. Negative habit tags costing touches & positive scoring engines
+        neg_counts: dict[str, int] = {}
+        pos_counts: dict[str, int] = {}
+        for r in touch_rows:
+            tag = r["habit_tag"]
+            if r["result"] == "touch_against" and tag in NEGATIVE_HABIT_TAGS:
+                neg_counts[tag] = neg_counts.get(tag, 0) + 1
+            elif r["result"] == "touch_against" and tag not in ("none", *POSITIVE_HABIT_TAGS):
+                neg_counts[tag] = neg_counts.get(tag, 0) + 1
+            if r["result"] == "touch_for" and tag in POSITIVE_HABIT_TAGS:
+                pos_counts[tag] = pos_counts.get(tag, 0) + 1
+
+        sorted_neg = sorted(neg_counts.items(), key=lambda x: (-x[1], x[0]))
+        sorted_pos = sorted(pos_counts.items(), key=lambda x: (-x[1], x[0]))
+
+        habit_errors = [
+            {
+                "habit_tag": tag,
+                "count": count,
+                "pct_of_touches_against": round((count / touches_against) * 100, 1) if touches_against else 0.0,
+            }
+            for tag, count in sorted_neg
+        ]
+        positive_habits = [
+            {
+                "habit_tag": tag,
+                "count": count,
+                "pct_of_touches_for": round((count / touches_for) * 100, 1) if touches_for else 0.0,
+            }
+            for tag, count in sorted_pos
+        ]
+
+        top_error_tags = [item["habit_tag"] for item in habit_errors[:5]]
+
+        # 2. Strip zone win/loss breakdown (ordered left-to-right from own box to opponent box)
+        ordered_zones = [
+            StripZone.OWN_WARNING_BOX.value,
+            StripZone.DEFENDING_HALF.value,
+            StripZone.MIDDLE.value,
+            StripZone.ATTACKING_HALF.value,
+            StripZone.OPPONENT_WARNING_BOX.value,
+        ]
+        zone_map: dict[str, dict[str, int]] = {
+            z: {"touches_for": 0, "touches_against": 0} for z in ordered_zones
+        }
+        for r in touch_rows:
+            z = r["strip_zone"]
+            if z not in zone_map:
+                zone_map[z] = {"touches_for": 0, "touches_against": 0}
+            if r["result"] == "touch_for":
+                zone_map[z]["touches_for"] += 1
+            else:
+                zone_map[z]["touches_against"] += 1
+
+        strip_zones = []
+        for z in ordered_zones:
+            tf_cnt = zone_map[z]["touches_for"]
+            ta_cnt = zone_map[z]["touches_against"]
+            total_z = tf_cnt + ta_cnt
+            strip_zones.append(
+                {
+                    "strip_zone": z,
+                    "touches_for": tf_cnt,
+                    "touches_against": ta_cnt,
+                    "total": total_z,
+                    "win_pct": round((tf_cnt / total_z) * 100, 1) if total_z else 0.0,
+                }
+            )
+
+        # 3. Per-bout time series for habit trends and tactical vs execution ratio
+        bout_touch_buckets: dict[str, list[sqlite3.Row]] = {b["id"]: [] for b in bout_rows}
+        for r in touch_rows:
+            bout_touch_buckets.setdefault(r["bout_id"], []).append(r)
+
+        tactical_total = 0
+        execution_total = 0
+        both_total = 0
+        habit_trend_series: list[dict[str, Any]] = []
+        error_ratio_series: list[dict[str, Any]] = []
+
+        for b in bout_rows:
+            b_touches = bout_touch_buckets.get(b["id"], [])
+            b_tactical = sum(1 for r in b_touches if r["error_type"] == "tactical")
+            b_execution = sum(1 for r in b_touches if r["error_type"] == "execution")
+            b_both = sum(1 for r in b_touches if r["error_type"] == "both")
+            tactical_total += b_tactical
+            execution_total += b_execution
+            both_total += b_both
+
+            b_tag_counts = {tag: 0 for tag in top_error_tags}
+            for r in b_touches:
+                if r["result"] == "touch_against" and r["habit_tag"] in b_tag_counts:
+                    b_tag_counts[r["habit_tag"]] += 1
+
+            label = f"{b['bout_date']} · {b['opponent_name']}"
+            habit_trend_series.append(
+                {
+                    "bout_id": b["id"],
+                    "bout_date": b["bout_date"],
+                    "opponent_name": b["opponent_name"],
+                    "label": label,
+                    "counts": b_tag_counts,
+                }
+            )
+            b_err_sum = b_tactical + b_execution + b_both
+            error_ratio_series.append(
+                {
+                    "bout_id": b["id"],
+                    "bout_date": b["bout_date"],
+                    "opponent_name": b["opponent_name"],
+                    "label": label,
+                    "tactical": b_tactical,
+                    "execution": b_execution,
+                    "both": b_both,
+                    "tactical_pct": round((b_tactical / b_err_sum) * 100, 1) if b_err_sum else 0.0,
+                    "execution_pct": round((b_execution / b_err_sum) * 100, 1) if b_err_sum else 0.0,
+                    "both_pct": round((b_both / b_err_sum) * 100, 1) if b_err_sum else 0.0,
+                }
+            )
+
+        err_total = tactical_total + execution_total + both_total
+        return {
+            "fencer_name": fencer_name or "All",
+            "timeframe": timeframe,
+            "start_date": start_date,
+            "summary": {
+                "bouts_count": total_bouts,
+                "total_touches": total_touches,
+                "touches_for": touches_for,
+                "touches_against": touches_against,
+                "touch_win_pct": round((touches_for / total_touches) * 100, 1) if total_touches else 0.0,
+                "needs_verification_count": needs_verification_count,
+                "top_error_habit": habit_errors[0]["habit_tag"] if habit_errors else None,
+                "top_positive_habit": positive_habits[0]["habit_tag"] if positive_habits else None,
+            },
+            "habit_errors": habit_errors,
+            "positive_habits": positive_habits,
+            "top_error_tags": top_error_tags,
+            "habit_trend_series": habit_trend_series,
+            "strip_zones": strip_zones,
+            "error_type_totals": {
+                "tactical": tactical_total,
+                "execution": execution_total,
+                "both": both_total,
+                "total": err_total,
+                "tactical_pct": round((tactical_total / err_total) * 100, 1) if err_total else 0.0,
+                "execution_pct": round((execution_total / err_total) * 100, 1) if err_total else 0.0,
+                "both_pct": round((both_total / err_total) * 100, 1) if err_total else 0.0,
+            },
+            "error_ratio_series": error_ratio_series,
+        }
+
+    # --- Opponent Dossiers ---
+
+    def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM opponent_dossiers WHERE opponent_id = ?",
+                (opponent_id,),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "opponent_id": row["opponent_id"],
+                "opponent_style_profile": row["opponent_style_profile"],
+                "evolution_and_adjustments": row["evolution_and_adjustments"],
+                "what_has_worked": json.loads(row["what_has_worked_json"] or "[]"),
+                "traps_to_avoid": json.loads(row["traps_to_avoid_json"] or "[]"),
+                "rematch_game_plan": json.loads(row["rematch_game_plan_json"] or "[]"),
+                "updated_at": row["updated_at"],
+            }
+
+    def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO opponent_dossiers (
+                    opponent_id, opponent_style_profile, evolution_and_adjustments,
+                    what_has_worked_json, traps_to_avoid_json, rematch_game_plan_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(opponent_id) DO UPDATE SET
+                    opponent_style_profile = excluded.opponent_style_profile,
+                    evolution_and_adjustments = excluded.evolution_and_adjustments,
+                    what_has_worked_json = excluded.what_has_worked_json,
+                    traps_to_avoid_json = excluded.traps_to_avoid_json,
+                    rematch_game_plan_json = excluded.rematch_game_plan_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    opponent_id,
+                    dossier.opponent_style_profile,
+                    dossier.evolution_and_adjustments,
+                    json.dumps(dossier.what_has_worked),
+                    json.dumps(dossier.traps_to_avoid),
+                    json.dumps([cue.model_dump() for cue in dossier.rematch_game_plan]),
+                    now,
+                ),
+            )
+            conn.execute("UPDATE opponents SET updated_at = ? WHERE id = ?", (now, opponent_id))
+        return self.get_opponent_dossier_row(opponent_id)  # type: ignore[return-value]
+
+    def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT b.*,
+                       COUNT(t.id) AS touch_count,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
+                       SUM(CASE WHEN t.needs_verification = 1 THEN 1 ELSE 0 END) AS verification_count,
+                       SUM(CASE WHEN t.error_type IN ('tactical', 'both') THEN 1 ELSE 0 END) AS tactical_touch_errors,
+                       SUM(CASE WHEN t.error_type IN ('execution', 'both') THEN 1 ELSE 0 END) AS execution_touch_errors
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                WHERE b.opponent_id = ?
+                GROUP BY b.id
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                (opponent_id,),
+            ).fetchall()
+            return [self._row_to_bout_summary(r) for r in rows]
+
+    def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            opp = conn.execute("SELECT * FROM opponents WHERE id = ?", (opponent_id,)).fetchone()
+            if not opp:
+                return None
+            h2h = self._compute_h2h_for_opponent(conn, opponent_id)
+            tendency_rows = conn.execute(
+                """
+                SELECT t.opp_tendency, COUNT(*) AS cnt
+                FROM touches t
+                JOIN bouts b ON b.id = t.bout_id
+                WHERE b.opponent_id = ? AND t.opp_tendency IS NOT NULL AND TRIM(t.opp_tendency) != ''
+                GROUP BY t.opp_tendency
+                ORDER BY cnt DESC, t.opp_tendency ASC
+                LIMIT 10
+                """,
+                (opponent_id,),
+            ).fetchall()
+        dossier = self.get_opponent_dossier_row(opponent_id)
+        bouts = self.list_bouts_for_opponent(opponent_id)
+        return {
+            "opponent": {
+                "id": opp["id"],
+                "name": opp["name"],
+                "handedness": opp["handedness"],
+                **h2h,
+            },
+            "dossier": dossier,
+            "top_tendencies": [
+                {"tag": r["opp_tendency"], "count": r["cnt"]} for r in tendency_rows
+            ],
+            "bouts": bouts,
+        }

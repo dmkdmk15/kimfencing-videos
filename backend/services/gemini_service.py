@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from backend.config import Settings
+from backend.schemas import (
+    BOUT_ANALYSIS_JSON_SCHEMA,
+    OPPONENT_DOSSIER_JSON_SCHEMA,
+    BoutAnalysisOutput,
+    OpponentDossierOutput,
+)
+
+DOSSIER_SYSTEM_PROMPT = (
+    "You are an expert foil fencing coach maintaining a living opponent scouting dossier. "
+    "Given the opponent's previous scouting dossier (if any) and the newly analyzed bout JSON, "
+    "synthesize an updated, concise, phone-readable 1-page scouting report that tracks how the "
+    "opponent has evolved, what has consistently worked against them, recurring traps to avoid, "
+    "and 3-5 concrete rematch cues."
+)
+
+
+def _file_state_name(file_obj: Any) -> str:
+    state = getattr(file_obj, "state", None)
+    if state is None:
+        return ""
+    name = getattr(state, "name", None)
+    return str(name if name is not None else state).upper()
+
+
+class GeminiFencingService:
+    """Google GenAI Interactions API + Files API wrapper for Women's Foil video analysis & dossiers."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        client: Optional[Any] = None,
+        file_poll_interval: float = 3.0,
+    ) -> None:
+        self.settings = settings
+        self._client = client
+        self.file_poll_interval = file_poll_interval
+
+    def _get_client(self) -> Any:
+        if self._client is not None:
+            return self._client
+        if not self.settings.gemini_api_key:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
+        from google import genai  # type: ignore
+
+        self._client = genai.Client(api_key=self.settings.gemini_api_key)
+        return self._client
+
+    def build_bout_system_prompt(
+        self,
+        *,
+        metadata: dict[str, Any],
+    ) -> str:
+        fencer_name = metadata["fencer_name"]
+        side = metadata.get("fencer_side", "Left")
+        visual_id = (metadata.get("visual_identifier") or "").strip() or "standard foil kit"
+        opponent_name = metadata["opponent_name"]
+        opp_hand = metadata.get("opponent_handedness", "Right")
+        scores = (metadata.get("final_score") or "").strip() or "Not provided"
+        return (
+            f"You are an expert foil fencing tactical analyst. Analyze the uploaded bout video(s) for "
+            f"{fencer_name} (starting on the {side}, {visual_id}) against {opponent_name} ({opp_hand}-handed). "
+            f"Final/period scores provided: {scores}. Log every scoring touch (and major tactical turning points). "
+            f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
+            f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry). "
+            f"Flag any touch where the scoring box light or fast blade contact was obscured by setting needs_verification: true."
+        )
+
+    def analyze_bout_videos(
+        self,
+        *,
+        clip_paths: list[Path],
+        metadata: dict[str, Any],
+        fencer_profile: Optional[dict[str, Any]] = None,
+    ) -> BoutAnalysisOutput:
+        if not clip_paths:
+            raise ValueError("No compressed video clips provided for Gemini analysis.")
+
+        client = self._get_client()
+        uploaded_files: list[Any] = []
+        try:
+            for clip_path in clip_paths:
+                uploaded = client.files.upload(file=str(clip_path))
+                uploaded_files.append(uploaded)
+
+                deadline = time.monotonic() + 600.0
+                while _file_state_name(uploaded) != "ACTIVE":
+                    state_name = _file_state_name(uploaded)
+                    if state_name == "FAILED":
+                        raise RuntimeError(f"Gemini Files API processing failed for {clip_path.name}.")
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"Timed out waiting for Gemini Files API ACTIVE state on {clip_path.name}.")
+                    time.sleep(self.file_poll_interval)
+                    uploaded = client.files.get(name=uploaded.name)
+                    uploaded_files[-1] = uploaded
+
+            input_parts: list[dict[str, Any]] = []
+            total = len(uploaded_files)
+            for idx, (clip_path, remote_file) in enumerate(zip(clip_paths, uploaded_files), start=1):
+                input_parts.append(
+                    {
+                        "type": "text",
+                        "text": f"Clip {idx} of {total} ({clip_path.name}) in chronological order:",
+                    }
+                )
+                input_parts.append(
+                    {
+                        "type": "video",
+                        "uri": remote_file.uri,
+                        "mime_type": getattr(remote_file, "mime_type", None) or "video/mp4",
+                        "processing": {
+                            "type": "static",
+                            "fps": self.settings.gemini_video_fps,
+                        },
+                    }
+                )
+
+            focus_context = ""
+            if fencer_profile and fencer_profile.get("focus_areas"):
+                focus_context = (
+                    f"\nPrimary fencer context ({fencer_profile['name']}, "
+                    f"{fencer_profile.get('age_categories', 'Women\'s Foil')}): "
+                    f"{fencer_profile['focus_areas']}"
+                )
+
+            input_parts.append(
+                {
+                    "type": "text",
+                    "text": (
+                        f"Weapon & Ruleset: Youth Women's Foil under USA Fencing right-of-way rules.\n"
+                        f"Tournament / Round: {metadata.get('tournament_event', 'Tournament Bout')}\n"
+                        f"Bout Date: {metadata.get('bout_date', '')}\n"
+                        f"Fencer Side at Start: {metadata.get('fencer_side', 'Left')} | "
+                        f"Visual Identifier: {metadata.get('visual_identifier') or 'N/A'}\n"
+                        f"Opponent: {metadata.get('opponent_name')} ({metadata.get('opponent_handedness', 'Right')}-handed)\n"
+                        f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}"
+                        f"{focus_context}\n\n"
+                        "Instructions: Analyze all uploaded period clips sequentially and log every scoring touch "
+                        "with MM:SS timestamp within the corresponding clip/period, strip_zone, phase, result, "
+                        "error_type, habit_tag, opp_tendency, action_summary, and needs_verification."
+                    ),
+                }
+            )
+
+            interaction = client.interactions.create(
+                model=self.settings.gemini_model,
+                system_instruction=self.build_bout_system_prompt(metadata=metadata),
+                input=input_parts,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": BOUT_ANALYSIS_JSON_SCHEMA,
+                },
+                generation_config={"max_output_tokens": 65536},
+            )
+            output_text = getattr(interaction, "output_text", None)
+            if not output_text:
+                raise RuntimeError("Gemini returned an empty response for bout video analysis.")
+            return BoutAnalysisOutput.model_validate_json(output_text)
+        finally:
+            for remote_file in uploaded_files:
+                file_name = getattr(remote_file, "name", None)
+                if file_name:
+                    try:
+                        client.files.delete(name=file_name)
+                    except Exception:
+                        pass
+
+    def synthesize_opponent_dossier(
+        self,
+        *,
+        opponent: dict[str, Any],
+        existing_dossier: Optional[dict[str, Any]],
+        latest_bout: dict[str, Any],
+        all_bouts_summary: list[dict[str, Any]],
+        top_tendencies: list[dict[str, Any]],
+    ) -> OpponentDossierOutput:
+        client = self._get_client()
+
+        previous_dossier_payload: Any = (
+            {
+                "opponent_style_profile": existing_dossier["opponent_style_profile"],
+                "evolution_and_adjustments": existing_dossier["evolution_and_adjustments"],
+                "what_has_worked": existing_dossier["what_has_worked"],
+                "traps_to_avoid": existing_dossier["traps_to_avoid"],
+                "rematch_game_plan": existing_dossier["rematch_game_plan"],
+                "updated_at": existing_dossier["updated_at"],
+            }
+            if existing_dossier
+            else None
+        )
+
+        prompt_payload = {
+            "opponent_profile": {
+                "name": opponent["name"],
+                "handedness": opponent["handedness"],
+                "h2h_record": opponent.get("record_label", "0-0"),
+                "bouts_logged": opponent.get("bouts_count", len(all_bouts_summary)),
+                "recurring_tendency_tags": top_tendencies,
+            },
+            "previous_scouting_dossier": previous_dossier_payload,
+            "bouts_history_chronological": [
+                {
+                    "bout_date": b["bout_date"],
+                    "fencer_name": b["fencer_name"],
+                    "tournament_event": b["tournament_event"],
+                    "final_score": b["final_score"],
+                    "touches_for": b["touches_for"],
+                    "touches_against": b["touches_against"],
+                    "outcome": b.get("outcome"),
+                }
+                for b in reversed(all_bouts_summary)
+            ],
+            "latest_bout_full_analysis": {
+                "bout_date": latest_bout["bout_date"],
+                "fencer_name": latest_bout["fencer_name"],
+                "tournament_event": latest_bout["tournament_event"],
+                "final_score": latest_bout["final_score"],
+                "fencer_side": latest_bout["fencer_side"],
+                "bout_summary": latest_bout["bout_summary"],
+                "what_worked": latest_bout["what_worked"],
+                "tactical_mistakes": latest_bout["tactical_mistakes"],
+                "execution_errors": latest_bout["execution_errors"],
+                "opponent_adjustments": latest_bout["opponent_adjustments"],
+                "touches": [
+                    {
+                        "period": t["period"],
+                        "timestamp": t["timestamp"],
+                        "score_before": t["score_before"],
+                        "strip_zone": t["strip_zone"],
+                        "phase": t["phase"],
+                        "result": t["result"],
+                        "error_type": t["error_type"],
+                        "habit_tag": t["habit_tag"],
+                        "opp_tendency": t["opp_tendency"],
+                        "action_summary": t["action_summary"],
+                        "needs_verification": t["needs_verification"],
+                    }
+                    for t in latest_bout.get("touches", [])
+                ],
+            },
+        }
+
+        prompt_text = (
+            "Synthesize an updated 1-page living opponent scouting report from the JSON below.\n\n"
+            + json.dumps(prompt_payload, indent=2)
+        )
+
+        interaction = client.interactions.create(
+            model=self.settings.gemini_model,
+            system_instruction=DOSSIER_SYSTEM_PROMPT,
+            input=prompt_text,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": OPPONENT_DOSSIER_JSON_SCHEMA,
+            },
+            generation_config={"max_output_tokens": 32768},
+        )
+        output_text = getattr(interaction, "output_text", None)
+        if not output_text:
+            raise RuntimeError("Gemini returned an empty response for opponent dossier synthesis.")
+        return OpponentDossierOutput.model_validate_json(output_text)

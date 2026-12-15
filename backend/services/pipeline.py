@@ -1,0 +1,292 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+from pathlib import Path
+from typing import Any, Optional
+
+from backend.config import Settings
+from backend.db.repository import FencingRepositoryProtocol
+from backend.services.compressor import compress_video_clip
+from backend.services.gemini_service import GeminiFencingService
+from backend.services.photos_picker import PhotosPickerClient, sanitize_filename
+
+logger = logging.getLogger(__name__)
+
+
+class TwoStagePipeline:
+    """
+    Decoupled Two-Stage Pipeline:
+      - Stage 1 (Immediate Download): Up to 3 concurrent downloads from Picker `baseUrl=dv`,
+        followed immediately by `DELETE /v1/sessions/{sessionId}`, then pushes to Stage 2 queue.
+      - Stage 2 (Sequential Processing): Single consumer processing 1 bout at a time
+        (ffmpeg compression -> Gemini bout analysis -> DB save + Gemini Files delete ->
+         Opponent dossier synthesis -> temp disk cleanup).
+    """
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        repo: FencingRepositoryProtocol,
+        picker_client: PhotosPickerClient,
+        gemini_service: GeminiFencingService,
+    ) -> None:
+        self.settings = settings
+        self.repo = repo
+        self.picker_client = picker_client
+        self.gemini_service = gemini_service
+        self.stage2_queue: asyncio.Queue[str] = asyncio.Queue()
+        self._worker_task: Optional[asyncio.Task[None]] = None
+        self._stage1_tasks: set[asyncio.Task[None]] = set()
+        self._queued_job_ids: set[str] = set()
+
+    def start(self) -> None:
+        self.settings.temp_storage_dir.mkdir(parents=True, exist_ok=True)
+        if self._worker_task is None or self._worker_task.done():
+            self._worker_task = asyncio.create_task(self._stage2_worker_loop(), name="stage2-worker")
+        # Recover any jobs that finished Stage 1 before a restart
+        for job_id in self.repo.list_recoverable_stage2_job_ids():
+            job = self.repo.get_job(job_id)
+            if job and job.get("local_files") and all(Path(p).is_file() for p in job["local_files"]):
+                self.enqueue_stage2(job_id)
+
+    async def stop(self) -> None:
+        for task in list(self._stage1_tasks):
+            task.cancel()
+        if self._worker_task is not None:
+            self._worker_task.cancel()
+            try:
+                await self._worker_task
+            except asyncio.CancelledError:
+                pass
+            self._worker_task = None
+
+    def enqueue_stage2(self, job_id: str) -> None:
+        if job_id not in self._queued_job_ids:
+            self._queued_job_ids.add(job_id)
+            self.stage2_queue.put_nowait(job_id)
+
+    def launch_stage1_picker_download(
+        self,
+        *,
+        job_id: str,
+        session_id: str,
+        access_token: str,
+        video_items: list[dict[str, Any]],
+    ) -> asyncio.Task[None]:
+        task = asyncio.create_task(
+            self._run_stage1_download(
+                job_id=job_id,
+                session_id=session_id,
+                access_token=access_token,
+                video_items=video_items,
+            ),
+            name=f"stage1-download-{job_id[:8]}",
+        )
+        self._stage1_tasks.add(task)
+        task.add_done_callback(self._stage1_tasks.discard)
+        return task
+
+    async def _run_stage1_download(
+        self,
+        *,
+        job_id: str,
+        session_id: str,
+        access_token: str,
+        video_items: list[dict[str, Any]],
+    ) -> None:
+        job_dir = self.settings.temp_storage_dir / job_id
+        raw_dir = job_dir / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        semaphore = asyncio.Semaphore(3)
+        total = len(video_items)
+        completed_count = 0
+        progress_lock = asyncio.Lock()
+        downloaded_paths: list[Optional[Path]] = [None] * total
+
+        async def _download_one(idx: int, item: dict[str, Any]) -> None:
+            nonlocal completed_count
+            media_file = item.get("mediaFile") or {}
+            base_url = media_file.get("baseUrl")
+            if not base_url:
+                raise RuntimeError(f"Picked video item {item.get('id')} is missing mediaFile.baseUrl.")
+            safe_name = sanitize_filename(
+                media_file.get("filename") or f"period_{idx + 1}.mp4",
+                fallback=f"period_{idx + 1}.mp4",
+            )
+            dest = raw_dir / f"{idx + 1:02d}_{safe_name}"
+            async with semaphore:
+                await self.picker_client.download_video(access_token, base_url, dest)
+            downloaded_paths[idx] = dest
+            async with progress_lock:
+                completed_count += 1
+                self.repo.update_job(
+                    job_id,
+                    status="downloading",
+                    status_detail=f"Downloaded {completed_count} of {total} clip(s) from Google Photos...",
+                )
+
+        try:
+            await asyncio.gather(*(_download_one(i, item) for i, item in enumerate(video_items)))
+            ordered_paths = [str(p) for p in downloaded_paths if p is not None]
+            # Immediately delete Google Photos Picker session once downloads finish
+            try:
+                await self.picker_client.delete_session(access_token, session_id)
+            except Exception as cleanup_exc:
+                logger.warning("Failed to delete Picker session %s after download: %s", session_id, cleanup_exc)
+
+            self.repo.update_job(
+                job_id,
+                status="downloaded",
+                status_detail="Downloaded (Queued for Analysis)",
+                local_files=ordered_paths,
+                clear_error=True,
+            )
+            self.enqueue_stage2(job_id)
+        except Exception as exc:
+            logger.exception("Stage 1 download failed for job %s", job_id)
+            try:
+                await self.picker_client.delete_session(access_token, session_id)
+            except Exception:
+                pass
+            shutil.rmtree(job_dir, ignore_errors=True)
+            self.repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Download from Google Photos failed",
+                error_message=str(exc),
+                local_files=[],
+            )
+
+    async def _stage2_worker_loop(self) -> None:
+        while True:
+            job_id = await self.stage2_queue.get()
+            try:
+                await self._process_stage2_job(job_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Unhandled error in Stage 2 worker for job %s", job_id)
+            finally:
+                self._queued_job_ids.discard(job_id)
+                self.stage2_queue.task_done()
+
+    async def _process_stage2_job(self, job_id: str) -> None:
+        job = self.repo.get_job(job_id)
+        if not job:
+            return
+        raw_paths = [Path(p) for p in job.get("local_files", [])]
+        if not raw_paths or not all(p.is_file() for p in raw_paths):
+            self.repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Missing downloaded source clips on disk",
+                error_message="Downloaded raw video files could not be found for processing.",
+            )
+            return
+
+        job_dir = self.settings.temp_storage_dir / job_id
+        compressed_dir = job_dir / "compressed"
+        compressed_paths: list[Path] = []
+        metadata = job["metadata"]
+
+        try:
+            # 1. Compression (ffmpeg 720p 24fps libx264 crf 26 aac 64k)
+            total = len(raw_paths)
+            for idx, raw_path in enumerate(raw_paths, start=1):
+                self.repo.update_job(
+                    job_id,
+                    status="compressing",
+                    status_detail=f"Compressing clip {idx} of {total} (720p H.264)...",
+                    clear_error=True,
+                )
+                out_path = compressed_dir / f"{raw_path.stem}_720p.mp4"
+                await compress_video_clip(raw_path, out_path)
+                compressed_paths.append(out_path)
+
+            # 2. Gemini Files API upload + Bout Analysis (Schema A)
+            self.repo.update_job(
+                job_id,
+                status="analyzing",
+                status_detail=f"Analyzing {total} clip(s) with Gemini ({self.settings.gemini_model})...",
+            )
+            fencer_profile = self.repo.get_fencer_by_name(metadata["fencer_name"])
+            analysis = await asyncio.to_thread(
+                self.gemini_service.analyze_bout_videos,
+                clip_paths=compressed_paths,
+                metadata=metadata,
+                fencer_profile=fencer_profile,
+            )
+
+            bout = self.repo.create_bout_from_analysis(
+                job_id=job_id,
+                metadata=metadata,
+                clip_filenames=[p.name for p in raw_paths],
+                analysis=analysis,
+            )
+            self.repo.update_job(job_id, bout_id=bout["id"])
+
+            # 3. Living Opponent Dossier Updater (Schema B)
+            self.repo.update_job(
+                job_id,
+                status="updating_dossier",
+                status_detail=f"Updating living scouting dossier for {bout['opponent_name']}...",
+            )
+            await self.resynthesize_opponent_dossier(
+                opponent_id=bout["opponent_id"],
+                latest_bout=bout,
+            )
+
+            # 4. Cleanup temporary raw & compressed local files after full completion
+            shutil.rmtree(job_dir, ignore_errors=True)
+            self.repo.update_job(
+                job_id,
+                status="complete",
+                status_detail="Analysis & Scouting Dossier complete",
+                local_files=[],
+                clear_error=True,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Stage 2 processing failed for job %s", job_id)
+            # Clean compressed outputs on failure while preserving raw files so retry works without Picker
+            shutil.rmtree(compressed_dir, ignore_errors=True)
+            self.repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Analysis failed — ready to retry",
+                error_message=str(exc),
+            )
+
+    async def resynthesize_opponent_dossier(
+        self,
+        *,
+        opponent_id: int,
+        latest_bout: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        card = self.repo.get_opponent_scouting_card(opponent_id)
+        if not card:
+            raise ValueError(f"Opponent {opponent_id} not found.")
+        all_bouts = card["bouts"]
+        target_bout = latest_bout
+        if target_bout is None:
+            if not all_bouts:
+                raise ValueError("Cannot synthesize dossier without at least one analyzed bout.")
+            target_bout = self.repo.get_bout(all_bouts[0]["id"])
+        assert target_bout is not None
+
+        dossier_output = await asyncio.to_thread(
+            self.gemini_service.synthesize_opponent_dossier,
+            opponent=card["opponent"],
+            existing_dossier=card["dossier"],
+            latest_bout=target_bout,
+            all_bouts_summary=all_bouts,
+            top_tendencies=card["top_tendencies"],
+        )
+        self.repo.upsert_opponent_dossier(opponent_id, dossier_output)
+        updated_card = self.repo.get_opponent_scouting_card(opponent_id)
+        assert updated_card is not None
+        return updated_card

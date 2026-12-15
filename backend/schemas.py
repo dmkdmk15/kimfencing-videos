@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class StripZone(str, Enum):
+    MIDDLE = "middle"
+    ATTACKING_HALF = "attacking_half"
+    OPPONENT_WARNING_BOX = "opponent_warning_box"
+    DEFENDING_HALF = "defending_half"
+    OWN_WARNING_BOX = "own_warning_box"
+
+
+class BoutPhase(str, Enum):
+    OFF_THE_LINE = "off_the_line"
+    OWN_MARCH = "own_march"
+    DEFENSE_VS_MARCH = "defense_vs_march"
+    PULL_SHORT_TAKEOVER = "pull_short_takeover"
+    COUNTERATTACK_AIP = "counterattack_aip"
+    CLOSE_QUARTERS = "close_quarters"
+
+
+class TouchResult(str, Enum):
+    TOUCH_FOR = "touch_for"
+    TOUCH_AGAINST = "touch_against"
+
+
+class ErrorType(str, Enum):
+    NONE = "none"
+    TACTICAL = "tactical"
+    EXECUTION = "execution"
+    BOTH = "both"
+
+
+class HabitTag(str, Enum):
+    NONE = "none"
+    HIGH_PANIC_PARRY = "high_panic_parry"
+    COLLAPSED_DISTANCE = "collapsed_distance"
+    PASSIVE_RETREAT = "passive_retreat"
+    STATIC_FEET = "static_feet"
+    PREDICTABLE_TEMPO = "predictable_tempo"
+    COUNTER_INTO_LUNGE = "counter_into_lunge"
+    LATE_TAKEOVER = "late_takeover"
+    TELEGRAPHED_FINISH = "telegraphed_finish"
+    MISSED_SEARCH = "missed_search"
+    RUSHED_RIPOSTE = "rushed_riposte"
+    LATE_FINISH = "late_finish"
+    POSITIVE_COMPACT_PARRY_RIPOSTE = "positive_compact_parry_riposte"
+    POSITIVE_CONTROLLED_MARCH = "positive_controlled_march"
+    POSITIVE_DISTANCE_PULL = "positive_distance_pull"
+    POSITIVE_FAST_INITIATIVE = "positive_fast_initiative"
+    POSITIVE_AIP_DISRUPTION = "positive_aip_disruption"
+
+
+NEGATIVE_HABIT_TAGS: tuple[str, ...] = (
+    HabitTag.HIGH_PANIC_PARRY.value,
+    HabitTag.COLLAPSED_DISTANCE.value,
+    HabitTag.PASSIVE_RETREAT.value,
+    HabitTag.STATIC_FEET.value,
+    HabitTag.PREDICTABLE_TEMPO.value,
+    HabitTag.COUNTER_INTO_LUNGE.value,
+    HabitTag.LATE_TAKEOVER.value,
+    HabitTag.TELEGRAPHED_FINISH.value,
+    HabitTag.MISSED_SEARCH.value,
+    HabitTag.RUSHED_RIPOSTE.value,
+    HabitTag.LATE_FINISH.value,
+)
+
+POSITIVE_HABIT_TAGS: tuple[str, ...] = (
+    HabitTag.POSITIVE_COMPACT_PARRY_RIPOSTE.value,
+    HabitTag.POSITIVE_CONTROLLED_MARCH.value,
+    HabitTag.POSITIVE_DISTANCE_PULL.value,
+    HabitTag.POSITIVE_FAST_INITIATIVE.value,
+    HabitTag.POSITIVE_AIP_DISRUPTION.value,
+)
+
+
+class TouchAnalysisItem(BaseModel):
+    period: int = Field(ge=1)
+    timestamp: str = Field(description="MM:SS format")
+    score_before: Optional[str] = Field(default=None, description="e.g. 4-2")
+    strip_zone: StripZone
+    phase: BoutPhase
+    result: TouchResult
+    error_type: ErrorType
+    habit_tag: HabitTag
+    opp_tendency: Optional[str] = Field(
+        default=None,
+        description="Short tag of opponent behavior (e.g., withdrawn_arm_march, middle_step_in, duck_counter).",
+    )
+    action_summary: str
+    needs_verification: bool
+
+
+class BoutAnalysisOutput(BaseModel):
+    bout_summary: str = Field(
+        description="3-4 sentence high-level tactical diagnosis of how the bout was won or lost."
+    )
+    what_worked: list[str] = Field(
+        description="Top 2-4 repeatable scoring engines that worked for our fencer, with timestamps."
+    )
+    tactical_mistakes: list[str] = Field(
+        description="Game-plan or strategic errors with timestamps."
+    )
+    execution_errors: list[str] = Field(
+        description="Right tactical decision but rough technical execution, with timestamps."
+    )
+    opponent_adjustments: list[str] = Field(
+        description="Key tactics or mid-bout adaptations the opponent used."
+    )
+    touches: list[TouchAnalysisItem]
+
+
+class RematchCueItem(BaseModel):
+    cue_title: str
+    strip_zone: str
+    execution_detail: str
+
+
+class OpponentDossierOutput(BaseModel):
+    opponent_style_profile: str = Field(
+        description="Concise 2-3 sentence summary of opponent's build, handedness, and core game."
+    )
+    evolution_and_adjustments: str = Field(
+        description="How this opponent has adapted across bouts over time."
+    )
+    what_has_worked: list[str] = Field(
+        description="Proven scoring plays against this opponent across all bouts."
+    )
+    traps_to_avoid: list[str] = Field(
+        description="Recurring traps or habits that consistently give this opponent free touches."
+    )
+    rematch_game_plan: list[RematchCueItem]
+
+
+BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "bout_summary": {
+            "type": "string",
+            "description": "3-4 sentence high-level tactical diagnosis of how the bout was won or lost.",
+        },
+        "what_worked": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Top 2-4 repeatable scoring engines that worked for our fencer, with timestamps.",
+        },
+        "tactical_mistakes": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Game-plan or strategic errors with timestamps.",
+        },
+        "execution_errors": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Right tactical decision but rough technical execution, with timestamps.",
+        },
+        "opponent_adjustments": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Key tactics or mid-bout adaptations the opponent used.",
+        },
+        "touches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "period": {"type": "integer"},
+                    "timestamp": {"type": "string", "description": "MM:SS format"},
+                    "score_before": {"type": "string", "description": "e.g. 4-2"},
+                    "strip_zone": {
+                        "type": "string",
+                        "enum": [z.value for z in StripZone],
+                    },
+                    "phase": {
+                        "type": "string",
+                        "enum": [p.value for p in BoutPhase],
+                    },
+                    "result": {
+                        "type": "string",
+                        "enum": [r.value for r in TouchResult],
+                    },
+                    "error_type": {
+                        "type": "string",
+                        "enum": [e.value for e in ErrorType],
+                    },
+                    "habit_tag": {
+                        "type": "string",
+                        "enum": [h.value for h in HabitTag],
+                    },
+                    "opp_tendency": {
+                        "type": "string",
+                        "description": "Short tag of opponent behavior (e.g., withdrawn_arm_march, middle_step_in, duck_counter).",
+                    },
+                    "action_summary": {"type": "string"},
+                    "needs_verification": {"type": "boolean"},
+                },
+                "required": [
+                    "period",
+                    "timestamp",
+                    "strip_zone",
+                    "phase",
+                    "result",
+                    "error_type",
+                    "habit_tag",
+                    "action_summary",
+                    "needs_verification",
+                ],
+            },
+        },
+    },
+    "required": [
+        "bout_summary",
+        "what_worked",
+        "tactical_mistakes",
+        "execution_errors",
+        "opponent_adjustments",
+        "touches",
+    ],
+}
+
+
+OPPONENT_DOSSIER_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "opponent_style_profile": {
+            "type": "string",
+            "description": "Concise 2-3 sentence summary of opponent's build, handedness, and core game.",
+        },
+        "evolution_and_adjustments": {
+            "type": "string",
+            "description": "How this opponent has adapted across bouts over time.",
+        },
+        "what_has_worked": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Proven scoring plays against this opponent across all bouts.",
+        },
+        "traps_to_avoid": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Recurring traps or habits that consistently give this opponent free touches.",
+        },
+        "rematch_game_plan": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "cue_title": {"type": "string"},
+                    "strip_zone": {"type": "string"},
+                    "execution_detail": {"type": "string"},
+                },
+                "required": ["cue_title", "strip_zone", "execution_detail"],
+            },
+        },
+    },
+    "required": [
+        "opponent_style_profile",
+        "evolution_and_adjustments",
+        "what_has_worked",
+        "traps_to_avoid",
+        "rematch_game_plan",
+    ],
+}
+
+
+class BoutMetadataInput(BaseModel):
+    fencer_name: str = Field(min_length=1, max_length=120)
+    opponent_name: str = Field(min_length=1, max_length=120)
+    opponent_handedness: Literal["Right", "Left"] = "Right"
+    fencer_side: Literal["Left", "Right"] = "Left"
+    visual_identifier: Optional[str] = Field(default=None, max_length=240)
+    tournament_event: str = Field(min_length=1, max_length=160)
+    final_score: Optional[str] = Field(default=None, max_length=120)
+    bout_date: Optional[str] = Field(default=None, max_length=20)
+
+
+class FencerCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    handedness: Literal["Right", "Left"] = "Right"
+    club: str = Field(default="Maximum Fencing Club", max_length=120)
+    age_categories: str = Field(default="Youth Women's Foil", max_length=120)
+    focus_areas: str = Field(default="", max_length=2000)
+
+
+class TouchPatchInput(BaseModel):
+    result: Optional[TouchResult] = None
+    habit_tag: Optional[HabitTag] = None
+    error_type: Optional[ErrorType] = None
+    action_summary: Optional[str] = Field(default=None, min_length=1, max_length=1000)
+    needs_verification: Optional[bool] = None
+    strip_zone: Optional[StripZone] = None
+    phase: Optional[BoutPhase] = None
