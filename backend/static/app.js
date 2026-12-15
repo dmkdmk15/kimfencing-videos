@@ -181,33 +181,68 @@ function syncQueuePolling() {
   }
 }
 
+function crossedFoilsSvg(size = 56) {
+  return `
+    <svg
+      width="${size}"
+      height="${size}"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      style="display:block;color:#0f172a;flex-shrink:0;"
+    >
+      <line x1="7.2" y1="16.8" x2="20.4" y2="3.6" stroke-width="1.4"></line>
+      <circle cx="20.7" cy="3.3" r="0.9" fill="currentColor" stroke="none"></circle>
+      <path d="M 4.8 14.4 Q 8.7 15.3 9.6 19.2" stroke-width="1.6"></path>
+      <line x1="6.9" y1="17.1" x2="3.4" y2="20.6" stroke-width="1.9"></line>
+      <line x1="16.8" y1="16.8" x2="3.6" y2="3.6" stroke-width="1.4"></line>
+      <circle cx="3.3" cy="3.3" r="0.9" fill="currentColor" stroke="none"></circle>
+      <path d="M 19.2 14.4 Q 15.3 15.3 14.4 19.2" stroke-width="1.6"></path>
+      <line x1="17.1" y1="17.1" x2="20.6" y2="20.6" stroke-width="1.9"></line>
+    </svg>
+  `;
+}
+
+function googleLogoSvg() {
+  return `
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;">
+      <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"></path>
+      <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24Z"></path>
+      <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09Z"></path>
+      <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"></path>
+    </svg>
+  `;
+}
+
 function renderAuthLogin() {
   const params = new URLSearchParams(window.location.search);
   const authError = params.get("auth_error");
   return `
     <main class="auth-wrap">
-      <section class="auth-card">
-        <div class="brand-row">
-          <div class="brand-icon">KF</div>
-          <div>
-            <p class="eyebrow">Maximum Fencing Club · Foil</p>
-            <h1 class="auth-title">Kim Fencing Video Analyzer</h1>
-          </div>
+      <section class="auth-card" style="max-width:24rem;text-align:center;padding:2.25rem 1.75rem;">
+        <div style="display:flex;justify-content:center;margin-bottom:1.25rem;">
+          ${crossedFoilsSvg(56)}
         </div>
-        <p class="auth-copy">
-          Set-and-forget bout video analysis, recurring habit tracking, and 1-page tournament
-          scouting cards for Rylie &amp; Natalie Kim. Sign in with an allowlisted family Google
-          account to pick bout videos from Google Photos.
+        <h1 class="auth-title" style="font-size:1.25rem;font-weight:600;margin:0;">Kim Fencing Video Analyzer</h1>
+        <p class="auth-copy" style="margin:0.5rem 0 1.75rem;color:#64748b;">
+          Video Analysis Tool for the Kim Sisters
         </p>
         ${
           authError
-            ? `<div class="banner banner-error">Sign-in returned an error: <span class="mono">${esc(authError)}</span></div>`
+            ? `<div class="banner banner-error" style="text-align:left;">Sign-in returned an error: <span class="mono">${esc(authError)}</span></div>`
             : ""
         }
-        <a href="/api/auth/login" class="btn btn-primary btn-full">Sign in with Google</a>
-        <p class="muted-note">
-          Requests read-only Google Photos Picker access (<span class="mono">photospicker.mediaitems.readonly</span>).
-        </p>
+        <a
+          href="/api/auth/login"
+          class="btn btn-full"
+          style="background:#ffffff;color:#334155;border:1px solid #cbd5e1;display:inline-flex;align-items:center;justify-content:center;gap:0.75rem;min-height:46px;font-weight:500;"
+        >
+          ${googleLogoSvg()}
+          <span>Sign in with Google</span>
+        </a>
       </section>
     </main>
   `;
@@ -1148,7 +1183,7 @@ function render() {
   if (!root) return;
 
   if (state.authStatus === "loading") {
-    root.innerHTML = `<div class="loading-shell">Loading Kim Fencing Analyzer...</div>`;
+    root.innerHTML = `<div class="loading-shell">Loading Kim Fencing Video Analyzer...</div>`;
     return;
   }
   if (state.authStatus === "forbidden") {
@@ -1186,10 +1221,10 @@ function render() {
       <header class="topbar">
         <div class="topbar-inner">
           <div style="display:flex;align-items:center;gap:0.6rem;">
-            <div class="brand-icon small">KF</div>
+            ${crossedFoilsSvg(32)}
             <div>
-              <strong style="font-size:0.95rem;">Kim Fencing Analyzer</strong>
-              <div style="font-size:0.7rem;color:var(--muted);">Youth Women's Foil</div>
+              <strong style="font-size:0.95rem;font-weight:600;">Kim Fencing Video Analyzer</strong>
+              <div style="font-size:0.7rem;color:var(--muted);">Video Analysis Tool for the Kim Sisters</div>
             </div>
           </div>
 

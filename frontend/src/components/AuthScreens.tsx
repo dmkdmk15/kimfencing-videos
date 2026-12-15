@@ -1,4 +1,5 @@
-import { LogOut, ShieldAlert, Swords } from "lucide-react";
+import { LogOut, ShieldAlert } from "lucide-react";
+import { CrossedFoilsIcon } from "./CrossedFoilsIcon";
 
 interface LoginScreenProps {
   authError?: string | null;
@@ -6,53 +7,52 @@ interface LoginScreenProps {
 
 export function LoginScreen({ authError }: LoginScreenProps) {
   return (
-    <main className="min-h-screen bg-strip-bg flex items-center justify-center px-4 py-10">
-      <section className="w-full max-w-md bg-white border border-strip-hairline rounded-2xl shadow-sm p-7 sm:p-8">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-            <Swords className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Maximum Fencing Club · Foil
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              Kim Fencing Video Analyzer
-            </h1>
-          </div>
-        </div>
+    <main className="min-h-screen bg-strip-bg flex items-center justify-center px-5 py-12">
+      <section className="w-full max-w-sm bg-white border border-strip-hairline rounded-2xl shadow-sm px-7 py-9 sm:px-8 sm:py-10 text-center">
+        <CrossedFoilsIcon className="mx-auto mb-5 w-14 h-14 text-slate-900" />
 
-        <p className="text-sm leading-relaxed text-slate-600 mb-6">
-          Set-and-forget bout video analysis, recurring habit tracking, and 1-page
-          tournament scouting cards for Rylie &amp; Natalie Kim. Sign in with an
-          allowlisted family Google account to pick bout videos from Google Photos.
+        <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          Kim Fencing Video Analyzer
+        </h1>
+
+        <p className="mt-2 text-sm text-slate-500 mb-7">
+          Video Analysis Tool for the Kim Sisters
         </p>
 
         {authError ? (
           <div
             role="alert"
-            className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-sm text-rose-800"
           >
-            Sign-in returned an error: <span className="font-mono font-semibold">{authError}</span>
+            Sign-in returned an error:{" "}
+            <span className="font-mono font-semibold">{authError}</span>
           </div>
         ) : null}
 
         <a
           href="/api/auth/login"
-          className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 active:scale-[0.99] transition"
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-3 rounded-xl bg-white border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-[0.99] transition"
         >
-          <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+          <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
-              fill="currentColor"
-              d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
+              fill="#4285F4"
+              d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
             />
           </svg>
           Sign in with Google
         </a>
-
-        <p className="mt-4 text-xs text-slate-500 text-center">
-          Requests read-only Google Photos Picker access (`photospicker.mediaitems.readonly`).
-        </p>
       </section>
     </main>
   );

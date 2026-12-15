@@ -5,7 +5,6 @@ import {
   LogOut,
   PlusCircle,
   ShieldCheck,
-  Swords,
   Users,
 } from "lucide-react";
 import {
@@ -18,6 +17,7 @@ import {
 } from "./api";
 import { ForbiddenScreen, LoginScreen } from "./components/AuthScreens";
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
+import { CrossedFoilsIcon } from "./components/CrossedFoilsIcon";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
@@ -132,7 +132,7 @@ export function App() {
   if (authState === "loading") {
     return (
       <div className="min-h-screen bg-strip-bg flex items-center justify-center text-sm font-medium text-slate-600">
-        Loading Kim Fencing Analyzer...
+        Loading Kim Fencing Video Analyzer...
       </div>
     );
   }
@@ -158,15 +158,13 @@ export function App() {
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-strip-hairline">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-              <Swords className="w-4 h-4" />
-            </div>
+            <CrossedFoilsIcon className="w-8 h-8 text-slate-900 shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
-                Kim Fencing Analyzer
+              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 truncate">
+                Kim Fencing Video Analyzer
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block">
-                Youth Women&apos;s Foil · Habit Tracking &amp; Living Dossiers
+                Video Analysis Tool for the Kim Sisters
               </p>
             </div>
           </div>

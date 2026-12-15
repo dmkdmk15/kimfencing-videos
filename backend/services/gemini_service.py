@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional, TypeVar
 
 from backend.config import Settings
 from backend.schemas import (
@@ -12,6 +13,64 @@ from backend.schemas import (
     BoutAnalysisOutput,
     OpponentDossierOutput,
 )
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+TRANSIENT_RETRY_DELAYS = (10.0, 25.0, 45.0)
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    if "402" in msg or "prepayment" in msg or "billing" in msg:
+        return False
+    return any(
+        token in msg
+        for token in (
+            "503",
+            "unavailable",
+            "high demand",
+            "spike",
+            "overloaded",
+            "429",
+            "rate limit",
+            "quota exceeded",
+            "deadline exceeded",
+            "504",
+        )
+    )
+
+
+def _call_with_transient_retry(
+    fn: Callable[[], T],
+    *,
+    label: str,
+    on_status: Optional[Callable[[str], None]] = None,
+    delays: tuple[float, ...] = TRANSIENT_RETRY_DELAYS,
+) -> T:
+    total_attempts = len(delays) + 1
+    for attempt in range(total_attempts):
+        try:
+            return fn()
+        except Exception as exc:
+            if attempt >= len(delays) or not _is_transient_gemini_error(exc):
+                raise
+            wait_sec = delays[attempt]
+            logger.warning(
+                "Transient Gemini error during %s (attempt %d/%d): %s — retrying in %.0fs",
+                label,
+                attempt + 1,
+                total_attempts,
+                exc,
+                wait_sec,
+            )
+            if on_status:
+                on_status(
+                    f"Gemini busy ({label}) — retrying in {int(wait_sec)}s (attempt {attempt + 2}/{total_attempts})..."
+                )
+            time.sleep(wait_sec)
+    raise RuntimeError(f"Exhausted retries for {label}.")
+
 
 DOSSIER_SYSTEM_PROMPT = (
     "You are an expert foil fencing coach maintaining a living opponent scouting dossier. "
@@ -79,6 +138,7 @@ class GeminiFencingService:
         clip_paths: list[Path],
         metadata: dict[str, Any],
         fencer_profile: Optional[dict[str, Any]] = None,
+        on_status: Optional[Callable[[str], None]] = None,
     ) -> BoutAnalysisOutput:
         if not clip_paths:
             raise ValueError("No compressed video clips provided for Gemini analysis.")
@@ -86,9 +146,15 @@ class GeminiFencingService:
         client = self._get_client()
         uploaded_files: list[Any] = []
         try:
-            for clip_path in clip_paths:
+            total = len(clip_paths)
+            for idx, clip_path in enumerate(clip_paths, start=1):
+                if on_status:
+                    on_status(f"Uploading clip {idx} of {total} to Gemini...")
                 uploaded = client.files.upload(file=str(clip_path))
                 uploaded_files.append(uploaded)
+
+                if on_status and _file_state_name(uploaded) != "ACTIVE":
+                    on_status(f"Waiting for Gemini to process clip {idx} of {total}...")
 
                 deadline = time.monotonic() + 600.0
                 while _file_state_name(uploaded) != "ACTIVE":
@@ -102,7 +168,6 @@ class GeminiFencingService:
                     uploaded_files[-1] = uploaded
 
             input_parts: list[dict[str, Any]] = []
-            total = len(uploaded_files)
             for idx, (clip_path, remote_file) in enumerate(zip(clip_paths, uploaded_files), start=1):
                 input_parts.append(
                     {
@@ -149,16 +214,23 @@ class GeminiFencingService:
                 }
             )
 
-            interaction = client.interactions.create(
-                model=self.settings.gemini_model,
-                system_instruction=self.build_bout_system_prompt(metadata=metadata),
-                input=input_parts,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": BOUT_ANALYSIS_JSON_SCHEMA,
-                },
-                generation_config={"max_output_tokens": 65536},
+            if on_status:
+                on_status(f"Analyzing {total} clip(s) with Gemini ({self.settings.gemini_model})...")
+
+            interaction = _call_with_transient_retry(
+                lambda: client.interactions.create(
+                    model=self.settings.gemini_model,
+                    system_instruction=self.build_bout_system_prompt(metadata=metadata),
+                    input=input_parts,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": BOUT_ANALYSIS_JSON_SCHEMA,
+                    },
+                    generation_config={"max_output_tokens": 65536},
+                ),
+                label="video analysis",
+                on_status=on_status,
             )
             output_text = getattr(interaction, "output_text", None)
             if not output_text:
@@ -181,6 +253,7 @@ class GeminiFencingService:
         latest_bout: dict[str, Any],
         all_bouts_summary: list[dict[str, Any]],
         top_tendencies: list[dict[str, Any]],
+        on_status: Optional[Callable[[str], None]] = None,
     ) -> OpponentDossierOutput:
         client = self._get_client()
 
@@ -253,16 +326,20 @@ class GeminiFencingService:
             + json.dumps(prompt_payload, indent=2)
         )
 
-        interaction = client.interactions.create(
-            model=self.settings.gemini_model,
-            system_instruction=DOSSIER_SYSTEM_PROMPT,
-            input=prompt_text,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": OPPONENT_DOSSIER_JSON_SCHEMA,
-            },
-            generation_config={"max_output_tokens": 32768},
+        interaction = _call_with_transient_retry(
+            lambda: client.interactions.create(
+                model=self.settings.gemini_model,
+                system_instruction=DOSSIER_SYSTEM_PROMPT,
+                input=prompt_text,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": OPPONENT_DOSSIER_JSON_SCHEMA,
+                },
+                generation_config={"max_output_tokens": 32768},
+            ),
+            label="dossier update",
+            on_status=on_status,
         )
         output_text = getattr(interaction, "output_text", None)
         if not output_text:

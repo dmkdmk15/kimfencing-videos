@@ -345,19 +345,46 @@ def create_app(
             raise HTTPException(status_code=404, detail="Job not found.")
         if job["status"] != "failed":
             raise HTTPException(status_code=400, detail="Only failed jobs can be retried.")
+        has_saved_bout = bool(job.get("bout_id") and current_repo.get_bout(job["bout_id"]))
         local_files = job.get("local_files") or []
-        if not local_files or not all(Path(p).is_file() for p in local_files):
+        has_local_files = bool(local_files and all(Path(p).is_file() for p in local_files))
+        if not has_saved_bout and not has_local_files:
             raise HTTPException(
                 status_code=400,
                 detail="Source clips are no longer on disk. Please re-select the videos from Google Photos.",
             )
         updated = current_repo.update_job(
             job_id,
-            status="downloaded",
-            status_detail="Downloaded (Queued for Analysis)",
+            status="updating_dossier" if has_saved_bout else "downloaded",
+            status_detail=(
+                "Queued for Opponent Dossier update..."
+                if has_saved_bout
+                else "Downloaded (Queued for Analysis)"
+            ),
             clear_error=True,
         )
         current_pipeline.enqueue_stage2(job_id)
+        return {"job": updated}
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    async def cancel_job(
+        job_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        job = current_repo.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job["status"] in ("complete", "failed"):
+            return {"job": job}
+        current_pipeline.cancel_job(job_id, delete_files=False)
+        updated = current_repo.update_job(
+            job_id,
+            status="failed",
+            status_detail="Cancelled by user",
+            error_message="Analysis cancelled.",
+        )
         return {"job": updated}
 
     @app.delete("/api/jobs/{job_id}")
@@ -365,13 +392,13 @@ def create_app(
         job_id: str,
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
         current_settings: Settings = Depends(get_settings),
     ) -> dict[str, bool]:
         job = current_repo.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
-        if job["status"] in ("downloading", "compressing", "analyzing", "updating_dossier"):
-            raise HTTPException(status_code=400, detail="Cannot delete a job currently executing.")
+        current_pipeline.cancel_job(job_id, delete_files=True)
         shutil.rmtree(current_settings.temp_storage_dir / job_id, ignore_errors=True)
         current_repo.delete_job(job_id)
         return {"ok": True}

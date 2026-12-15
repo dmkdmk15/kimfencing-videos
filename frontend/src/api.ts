@@ -135,6 +135,14 @@ export async function retryJob(jobId: string): Promise<AnalysisJob> {
   return data.job;
 }
 
+export async function cancelJob(jobId: string): Promise<AnalysisJob> {
+  const data = await apiFetch<{ job: AnalysisJob }>(
+    `/api/jobs/${encodeURIComponent(jobId)}/cancel`,
+    { method: "POST" }
+  );
+  return data.job;
+}
+
 export async function deleteJob(jobId: string): Promise<void> {
   await apiFetch<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(jobId)}`, {
     method: "DELETE",

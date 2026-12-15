@@ -40,6 +40,10 @@ class TwoStagePipeline:
         self.stage2_queue: asyncio.Queue[str] = asyncio.Queue()
         self._worker_task: Optional[asyncio.Task[None]] = None
         self._stage1_tasks: set[asyncio.Task[None]] = set()
+        self._stage1_tasks_by_job: dict[str, asyncio.Task[None]] = {}
+        self._active_stage2_job_id: Optional[str] = None
+        self._active_stage2_task: Optional[asyncio.Task[None]] = None
+        self._cancelled_job_ids: set[str] = set()
         self._queued_job_ids: set[str] = set()
 
     def start(self) -> None:
@@ -49,12 +53,17 @@ class TwoStagePipeline:
         # Recover any jobs that finished Stage 1 before a restart
         for job_id in self.repo.list_recoverable_stage2_job_ids():
             job = self.repo.get_job(job_id)
-            if job and job.get("local_files") and all(Path(p).is_file() for p in job["local_files"]):
+            if job and (
+                (job.get("bout_id") and self.repo.get_bout(job["bout_id"]))
+                or (job.get("local_files") and all(Path(p).is_file() for p in job["local_files"]))
+            ):
                 self.enqueue_stage2(job_id)
 
     async def stop(self) -> None:
         for task in list(self._stage1_tasks):
             task.cancel()
+        if self._active_stage2_task is not None and not self._active_stage2_task.done():
+            self._active_stage2_task.cancel()
         if self._worker_task is not None:
             self._worker_task.cancel()
             try:
@@ -64,9 +73,24 @@ class TwoStagePipeline:
             self._worker_task = None
 
     def enqueue_stage2(self, job_id: str) -> None:
+        self._cancelled_job_ids.discard(job_id)
         if job_id not in self._queued_job_ids:
             self._queued_job_ids.add(job_id)
             self.stage2_queue.put_nowait(job_id)
+
+    def cancel_job(self, job_id: str, *, delete_files: bool = False) -> None:
+        self._cancelled_job_ids.add(job_id)
+        stage1_task = self._stage1_tasks_by_job.get(job_id)
+        if stage1_task is not None and not stage1_task.done():
+            stage1_task.cancel()
+        if (
+            self._active_stage2_job_id == job_id
+            and self._active_stage2_task is not None
+            and not self._active_stage2_task.done()
+        ):
+            self._active_stage2_task.cancel()
+        if delete_files:
+            shutil.rmtree(self.settings.temp_storage_dir / job_id, ignore_errors=True)
 
     def launch_stage1_picker_download(
         self,
@@ -76,6 +100,7 @@ class TwoStagePipeline:
         access_token: str,
         video_items: list[dict[str, Any]],
     ) -> asyncio.Task[None]:
+        self._cancelled_job_ids.discard(job_id)
         task = asyncio.create_task(
             self._run_stage1_download(
                 job_id=job_id,
@@ -86,7 +111,14 @@ class TwoStagePipeline:
             name=f"stage1-download-{job_id[:8]}",
         )
         self._stage1_tasks.add(task)
-        task.add_done_callback(self._stage1_tasks.discard)
+        self._stage1_tasks_by_job[job_id] = task
+
+        def _cleanup(t: asyncio.Task[None]) -> None:
+            self._stage1_tasks.discard(t)
+            if self._stage1_tasks_by_job.get(job_id) is t:
+                self._stage1_tasks_by_job.pop(job_id, None)
+
+        task.add_done_callback(_cleanup)
         return task
 
     async def _run_stage1_download(
@@ -163,28 +195,36 @@ class TwoStagePipeline:
     async def _stage2_worker_loop(self) -> None:
         while True:
             job_id = await self.stage2_queue.get()
+            if job_id in self._cancelled_job_ids:
+                self._queued_job_ids.discard(job_id)
+                self.stage2_queue.task_done()
+                continue
+            self._active_stage2_job_id = job_id
+            task = asyncio.create_task(
+                self._process_stage2_job(job_id),
+                name=f"stage2-job-{job_id[:8]}",
+            )
+            self._active_stage2_task = task
             try:
-                await self._process_stage2_job(job_id)
+                await task
             except asyncio.CancelledError:
-                raise
+                if job_id in self._cancelled_job_ids:
+                    logger.info("Stage 2 job %s cancelled by user", job_id)
+                else:
+                    raise
             except Exception:
                 logger.exception("Unhandled error in Stage 2 worker for job %s", job_id)
             finally:
+                self._active_stage2_job_id = None
+                self._active_stage2_task = None
                 self._queued_job_ids.discard(job_id)
                 self.stage2_queue.task_done()
 
     async def _process_stage2_job(self, job_id: str) -> None:
+        if job_id in self._cancelled_job_ids:
+            return
         job = self.repo.get_job(job_id)
         if not job:
-            return
-        raw_paths = [Path(p) for p in job.get("local_files", [])]
-        if not raw_paths or not all(p.is_file() for p in raw_paths):
-            self.repo.update_job(
-                job_id,
-                status="failed",
-                status_detail="Missing downloaded source clips on disk",
-                error_message="Downloaded raw video files could not be found for processing.",
-            )
             return
 
         job_dir = self.settings.temp_storage_dir / job_id
@@ -192,52 +232,97 @@ class TwoStagePipeline:
         compressed_paths: list[Path] = []
         metadata = job["metadata"]
 
+        def _update_status_detail(status: str, detail: str) -> None:
+            if job_id in self._cancelled_job_ids:
+                return
+            try:
+                self.repo.update_job(job_id, status=status, status_detail=detail)
+            except Exception:
+                pass
+
         try:
-            # 1. Compression (ffmpeg 720p 24fps libx264 crf 26 aac 64k)
-            total = len(raw_paths)
-            for idx, raw_path in enumerate(raw_paths, start=1):
+            existing_bout = (
+                self.repo.get_bout(job["bout_id"])
+                if job.get("bout_id")
+                else None
+            )
+
+            if existing_bout is not None:
+                # Smart resume: video analysis already succeeded & bout is saved — only run Dossier step
+                bout = existing_bout
+            else:
+                raw_paths = [Path(p) for p in job.get("local_files", [])]
+                if not raw_paths or not all(p.is_file() for p in raw_paths):
+                    self.repo.update_job(
+                        job_id,
+                        status="failed",
+                        status_detail="Missing downloaded source clips on disk",
+                        error_message="Downloaded raw video files could not be found for processing.",
+                    )
+                    return
+
+                # 1. Compression (ffmpeg 720p 24fps libx264 crf 26 aac 64k)
+                total = len(raw_paths)
+                for idx, raw_path in enumerate(raw_paths, start=1):
+                    if job_id in self._cancelled_job_ids:
+                        return
+                    self.repo.update_job(
+                        job_id,
+                        status="compressing",
+                        status_detail=f"Compressing clip {idx} of {total} (720p H.264)...",
+                        clear_error=True,
+                    )
+                    out_path = compressed_dir / f"{raw_path.stem}_720p.mp4"
+                    await compress_video_clip(raw_path, out_path)
+                    compressed_paths.append(out_path)
+
+                if job_id in self._cancelled_job_ids:
+                    return
+
+                # 2. Gemini Files API upload + Bout Analysis (Schema A)
                 self.repo.update_job(
                     job_id,
-                    status="compressing",
-                    status_detail=f"Compressing clip {idx} of {total} (720p H.264)...",
-                    clear_error=True,
+                    status="analyzing",
+                    status_detail=f"Uploading {total} clip(s) to Gemini...",
                 )
-                out_path = compressed_dir / f"{raw_path.stem}_720p.mp4"
-                await compress_video_clip(raw_path, out_path)
-                compressed_paths.append(out_path)
+                fencer_profile = self.repo.get_fencer_by_name(metadata["fencer_name"])
+                analysis = await asyncio.to_thread(
+                    self.gemini_service.analyze_bout_videos,
+                    clip_paths=compressed_paths,
+                    metadata=metadata,
+                    fencer_profile=fencer_profile,
+                    on_status=lambda msg: _update_status_detail("analyzing", msg),
+                )
 
-            # 2. Gemini Files API upload + Bout Analysis (Schema A)
-            self.repo.update_job(
-                job_id,
-                status="analyzing",
-                status_detail=f"Analyzing {total} clip(s) with Gemini ({self.settings.gemini_model})...",
-            )
-            fencer_profile = self.repo.get_fencer_by_name(metadata["fencer_name"])
-            analysis = await asyncio.to_thread(
-                self.gemini_service.analyze_bout_videos,
-                clip_paths=compressed_paths,
-                metadata=metadata,
-                fencer_profile=fencer_profile,
-            )
+                if job_id in self._cancelled_job_ids:
+                    return
 
-            bout = self.repo.create_bout_from_analysis(
-                job_id=job_id,
-                metadata=metadata,
-                clip_filenames=[p.name for p in raw_paths],
-                analysis=analysis,
-            )
-            self.repo.update_job(job_id, bout_id=bout["id"])
+                bout = self.repo.create_bout_from_analysis(
+                    job_id=job_id,
+                    metadata=metadata,
+                    clip_filenames=[p.name for p in raw_paths],
+                    analysis=analysis,
+                )
+                self.repo.update_job(job_id, bout_id=bout["id"])
+
+            if job_id in self._cancelled_job_ids:
+                return
 
             # 3. Living Opponent Dossier Updater (Schema B)
             self.repo.update_job(
                 job_id,
                 status="updating_dossier",
                 status_detail=f"Updating living scouting dossier for {bout['opponent_name']}...",
+                clear_error=True,
             )
             await self.resynthesize_opponent_dossier(
                 opponent_id=bout["opponent_id"],
                 latest_bout=bout,
+                on_status=lambda msg: _update_status_detail("updating_dossier", msg),
             )
+
+            if job_id in self._cancelled_job_ids:
+                return
 
             # 4. Cleanup temporary raw & compressed local files after full completion
             shutil.rmtree(job_dir, ignore_errors=True)
@@ -249,15 +334,25 @@ class TwoStagePipeline:
                 clear_error=True,
             )
         except asyncio.CancelledError:
+            shutil.rmtree(compressed_dir, ignore_errors=True)
             raise
         except Exception as exc:
+            if job_id in self._cancelled_job_ids:
+                shutil.rmtree(compressed_dir, ignore_errors=True)
+                return
             logger.exception("Stage 2 processing failed for job %s", job_id)
             # Clean compressed outputs on failure while preserving raw files so retry works without Picker
             shutil.rmtree(compressed_dir, ignore_errors=True)
+            latest_job = self.repo.get_job(job_id)
+            has_saved_bout = bool(latest_job and latest_job.get("bout_id"))
             self.repo.update_job(
                 job_id,
                 status="failed",
-                status_detail="Analysis failed — ready to retry",
+                status_detail=(
+                    "Bout saved — Dossier update failed (ready to retry)"
+                    if has_saved_bout
+                    else "Analysis failed — ready to retry"
+                ),
                 error_message=str(exc),
             )
 
@@ -266,6 +361,7 @@ class TwoStagePipeline:
         *,
         opponent_id: int,
         latest_bout: Optional[dict[str, Any]] = None,
+        on_status: Optional[Any] = None,
     ) -> dict[str, Any]:
         card = self.repo.get_opponent_scouting_card(opponent_id)
         if not card:
@@ -285,6 +381,7 @@ class TwoStagePipeline:
             latest_bout=target_bout,
             all_bouts_summary=all_bouts,
             top_tendencies=card["top_tendencies"],
+            on_status=on_status,
         )
         self.repo.upsert_opponent_dossier(opponent_id, dossier_output)
         updated_card = self.repo.get_opponent_scouting_card(opponent_id)

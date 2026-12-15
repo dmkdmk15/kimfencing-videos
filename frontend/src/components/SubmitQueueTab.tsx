@@ -9,8 +9,10 @@ import {
   RefreshCw,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import {
+  cancelJob,
   createFencer,
   createPickerSession,
   deleteJob,
@@ -149,12 +151,10 @@ export function SubmitQueueTab({
     try {
       const session = await createPickerSession(payload);
       setActivePicker(session);
-      setPickerStatusText("Waiting for video selection in Google Photos...");
-
-      const opened = window.open(session.autocloseUri, "_blank", "noopener,noreferrer");
-      if (!opened) {
-        setPickerStatusText("Popup blocked on mobile — tap 'Open Google Photos Picker' below.");
-      }
+      setPickerStatusText(
+        "Google Photos opened in a new tab. Waiting for your selection..."
+      );
+      window.open(session.autocloseUri, "_blank", "noopener,noreferrer");
 
       const deadline = Date.now() + session.timeoutInSec * 1000;
       const pollOnce = async (delayMs: number) => {
@@ -238,6 +238,15 @@ export function SubmitQueueTab({
       await onRefreshJobs();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not retry job.");
+    }
+  }
+
+  async function handleCancelJob(jobId: string) {
+    try {
+      await cancelJob(jobId);
+      await onRefreshJobs();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not cancel job.");
     }
   }
 
@@ -685,7 +694,7 @@ export function SubmitQueueTab({
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {isComplete && job.bout_id ? (
+                    {job.bout_id ? (
                       <button
                         type="button"
                         onClick={() => onOpenBout(job.bout_id!)}
@@ -703,25 +712,34 @@ export function SubmitQueueTab({
                         Scouting Card
                       </button>
                     ) : null}
-                    {isFailed && job.can_retry ? (
+                    {!isComplete && !isFailed ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelJob(job.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Cancel
+                      </button>
+                    ) : null}
+                    {isFailed && (job.can_retry || job.bout_id) ? (
                       <button
                         type="button"
                         onClick={() => void handleRetry(job.id)}
                         className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
                       >
-                        <RefreshCw className="w-3 h-3" /> Retry Analysis
+                        <RefreshCw className="w-3 h-3" />
+                        {job.bout_id ? "Retry Dossier" : "Retry Analysis"}
                       </button>
                     ) : null}
-                    {(isComplete || isFailed) ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteJob(job.id)}
-                        title="Dismiss job"
-                        className="ml-auto inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-600 px-2 py-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteJob(job.id)}
+                      title="Delete request"
+                      aria-label="Delete request"
+                      className="ml-auto inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-600 px-2 py-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </article>
               );
