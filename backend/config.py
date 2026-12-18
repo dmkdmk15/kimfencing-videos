@@ -83,6 +83,8 @@ class Settings:
     session_ttl_seconds: int = 60 * 60 * 24 * 14  # 14 days
     oauth_state_ttl_seconds: int = 600
     cookie_secure_override: Optional[bool] = None
+    gcs_bucket: str = ""
+    gcs_db_object: str = "db/kimfencing.db"
 
     @classmethod
     def from_env(cls, base_dir: Optional[Path] = None) -> "Settings":
@@ -134,6 +136,9 @@ class Settings:
         elif cookie_secure_env in {"0", "false", "no"}:
             cookie_secure_override = False
 
+        gcs_bucket = os.environ.get("GCS_BUCKET", "").strip()
+        gcs_db_object = os.environ.get("GCS_DB_OBJECT", "db/kimfencing.db").strip() or "db/kimfencing.db"
+
         return cls(
             google_client_id=os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
             google_client_secret=os.environ.get("GOOGLE_CLIENT_SECRET", "").strip(),
@@ -148,4 +153,6 @@ class Settings:
             session_secret_key=session_secret,
             default_fencers=default_fencers,
             cookie_secure_override=cookie_secure_override,
+            gcs_bucket=gcs_bucket,
+            gcs_db_object=gcs_db_object,
         )

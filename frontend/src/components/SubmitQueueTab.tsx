@@ -3,7 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
-  ImagePlus,
   Loader2,
   Plus,
   RefreshCw,
@@ -14,6 +13,7 @@ import {
 import {
   cancelJob,
   createFencer,
+  createOpponent,
   createPickerSession,
   deleteJob,
   pollPickerSession,
@@ -34,10 +34,24 @@ interface SubmitQueueTabProps {
   opponents: OpponentSummary[];
   jobs: AnalysisJob[];
   onRefreshFencers: () => Promise<void>;
+  onRefreshOpponents: () => Promise<void>;
   onRefreshJobs: () => Promise<void>;
   onOpenBout: (boutId: string) => void;
   onOpenOpponent: (opponentId: number) => void;
 }
+
+const EVENT_TYPES = ["Y10", "Y12", "Y14", "CDT", "JNR", "SNR"] as const;
+const ROUNDS = [
+  "Pools",
+  "T256",
+  "T128",
+  "T64",
+  "T32",
+  "T16",
+  "T8",
+  "T4",
+  "Final",
+] as const;
 
 const PIPELINE_STEPS: { key: JobStatus; label: string }[] = [
   { key: "downloading", label: "Downloading" },
@@ -57,28 +71,57 @@ function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function GooglePhotosPinwheel({ className = "w-5 h-5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      {/* Left yellow petal */}
+      <path fill="#FBBC04" d="M6.5 12a5.5 5.5 0 0 1 5.5-5.5V12H6.5Z" />
+      <path fill="#FBBC04" d="M6.5 12H12v.01H6.5V12Z" />
+      <path fill="#FBBC04" d="M1 12a5.5 5.5 0 0 1 5.5-5.5H12V12H1Z" />
+      {/* Top red petal */}
+      <path fill="#EA4335" d="M12 1a5.5 5.5 0 0 1 5.5 5.5V12H12V1Z" />
+      {/* Right blue petal */}
+      <path fill="#4285F4" d="M23 12a5.5 5.5 0 0 1-5.5 5.5H12V12h11Z" />
+      {/* Bottom green petal */}
+      <path fill="#34A853" d="M12 23a5.5 5.5 0 0 1-5.5-5.5V12H12v11Z" />
+    </svg>
+  );
+}
+
 export function SubmitQueueTab({
   fencers,
   opponents,
   jobs,
   onRefreshFencers,
+  onRefreshOpponents,
   onRefreshJobs,
   onOpenBout,
   onOpenOpponent,
 }: SubmitQueueTabProps) {
   const [fencerName, setFencerName] = useState<string>(fencers[0]?.name ?? "Rylie Kim");
-  const [opponentName, setOpponentName] = useState<string>("");
-  const [opponentHandedness, setOpponentHandedness] = useState<"Right" | "Left">("Right");
+  const [selectedOpponentId, setSelectedOpponentId] = useState<string>("");
   const [fencerSide, setFencerSide] = useState<"Left" | "Right">("Left");
-  const [visualIdentifier, setVisualIdentifier] = useState<string>("");
-  const [tournamentEvent, setTournamentEvent] = useState<string>("");
-  const [finalScore, setFinalScore] = useState<string>("");
+  const [tournamentName, setTournamentName] = useState<string>("");
+  const [eventType, setEventType] = useState<(typeof EVENT_TYPES)[number]>("Y14");
+  const [round, setRound] = useState<(typeof ROUNDS)[number]>("Pools");
   const [boutDate, setBoutDate] = useState<string>(getTodayIso());
 
-  const [showOppSuggestions, setShowOppSuggestions] = useState(false);
+  // Optional score fields (Fencer's score first)
+  const [poolScore, setPoolScore] = useState<string>("");
+  const [p1Score, setP1Score] = useState<string>("");
+  const [p2Score, setP2Score] = useState<string>("");
+  const [p3Score, setP3Score] = useState<string>("");
+
+  // Add Fencer inline form
   const [showAddFencer, setShowAddFencer] = useState(false);
   const [newFencerName, setNewFencerName] = useState("");
   const [newFencerHand, setNewFencerHand] = useState<"Right" | "Left">("Right");
+
+  // Add Opponent inline form
+  const [showAddOpponent, setShowAddOpponent] = useState(false);
+  const [newOppName, setNewOppName] = useState("");
+  const [newOppHand, setNewOppHand] = useState<"Right" | "Left">("Right");
+  const [savingOpponent, setSavingOpponent] = useState(false);
 
   const [activePicker, setActivePicker] = useState<PickerSessionResponse | null>(null);
   const [pickerStatusText, setPickerStatusText] = useState<string | null>(null);
@@ -105,40 +148,50 @@ export function SubmitQueueTab({
     };
   }, []);
 
-  const matchedOpponent = useMemo(() => {
-    const clean = opponentName.trim().toLowerCase();
-    if (!clean) return null;
-    return opponents.find((o) => o.name.toLowerCase() === clean) ?? null;
-  }, [opponents, opponentName]);
+  const selectedOpponent = useMemo(() => {
+    if (!selectedOpponentId) return null;
+    return opponents.find((o) => String(o.id) === selectedOpponentId) ?? null;
+  }, [opponents, selectedOpponentId]);
 
-  const filteredOpponents = useMemo(() => {
-    const clean = opponentName.trim().toLowerCase();
-    if (!clean) return opponents.slice(0, 6);
-    return opponents.filter((o) => o.name.toLowerCase().includes(clean)).slice(0, 8);
-  }, [opponents, opponentName]);
+  const isDeRound = round !== "Pools";
+
+  function buildFinalScoreString(): string {
+    if (!isDeRound) {
+      return poolScore.trim();
+    }
+    const periods: { label: string; value: string }[] = [
+      { label: "P1", value: p1Score.trim() },
+      { label: "P2", value: p2Score.trim() },
+      { label: "P3", value: p3Score.trim() },
+    ].filter((p) => p.value.length > 0);
+    if (periods.length === 0) return "";
+    const finalVal = periods[periods.length - 1].value;
+    if (periods.length === 1) return `${finalVal} (${periods[0].label})`;
+    return `${finalVal}; ${periods.map((p) => `${p.label} ${p.value}`).join(", ")}`;
+  }
 
   function validateForm(): BoutMetadataPayload | null {
     if (!fencerName.trim()) {
       setErrorMsg("Please choose a fencer.");
       return null;
     }
-    if (!opponentName.trim()) {
-      setErrorMsg("Please enter the opponent's name.");
+    if (!selectedOpponent) {
+      setErrorMsg("Please select an opponent (or add a new opponent).");
       return null;
     }
-    if (!tournamentEvent.trim()) {
-      setErrorMsg("Please enter the tournament / event & round (e.g., Dec SYC - T16).");
+    if (!tournamentName.trim()) {
+      setErrorMsg("Please enter the tournament name (e.g., Dec SYC).");
       return null;
     }
     setErrorMsg(null);
     return {
       fencer_name: fencerName.trim(),
-      opponent_name: opponentName.trim(),
-      opponent_handedness: opponentHandedness,
+      opponent_name: selectedOpponent.name,
+      opponent_handedness: selectedOpponent.handedness,
       fencer_side: fencerSide,
-      visual_identifier: visualIdentifier.trim(),
-      tournament_event: tournamentEvent.trim(),
-      final_score: finalScore.trim(),
+      visual_identifier: "",
+      tournament_event: `${tournamentName.trim()} · ${eventType} · ${round}`,
+      final_score: buildFinalScoreString(),
       bout_date: boutDate || getTodayIso(),
     };
   }
@@ -151,9 +204,7 @@ export function SubmitQueueTab({
     try {
       const session = await createPickerSession(payload);
       setActivePicker(session);
-      setPickerStatusText(
-        "Google Photos opened in a new tab. Waiting for your selection..."
-      );
+      setPickerStatusText("Google Photos opened in a new tab. Waiting for your selection...");
       window.open(session.autocloseUri, "_blank", "noopener,noreferrer");
 
       const deadline = Date.now() + session.timeoutInSec * 1000;
@@ -232,6 +283,28 @@ export function SubmitQueueTab({
     }
   }
 
+  async function handleAddOpponent() {
+    const clean = newOppName.trim();
+    if (!clean) return;
+    setSavingOpponent(true);
+    try {
+      const created = await createOpponent({
+        name: clean,
+        handedness: newOppHand,
+      });
+      await onRefreshOpponents();
+      setSelectedOpponentId(String(created.id));
+      setNewOppName("");
+      setNewOppHand("Right");
+      setShowAddOpponent(false);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to add opponent.");
+    } finally {
+      setSavingOpponent(false);
+    }
+  }
+
   async function handleRetry(jobId: string) {
     try {
       await retryJob(jobId);
@@ -261,18 +334,11 @@ export function SubmitQueueTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Bout Metadata Submission Card */}
+      {/* Left: Enter bout details */}
       <section className="lg:col-span-7 bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm">
-        <div className="flex items-start justify-between gap-3 mb-5">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900">
-              New Bout Analysis
-            </h2>
-            <p className="text-sm text-slate-600 mt-0.5">
-              Pick all periods for a bout from Google Photos — processing runs automatically in the background.
-            </p>
-          </div>
-        </div>
+        <h2 className="text-lg font-bold tracking-tight text-slate-900 mb-5">
+          Enter bout details
+        </h2>
 
         {errorMsg ? (
           <div
@@ -288,16 +354,16 @@ export function SubmitQueueTab({
           <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             <div className="flex items-center gap-2 font-semibold">
               <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-              Set &amp; Forget: Bout vs. {queuedNotice.opponent} queued!
+              Bout vs. {queuedNotice.opponent} queued!
             </div>
             <p className="text-xs text-emerald-800 mt-1">
-              Job <span className="font-mono">{queuedNotice.jobId.slice(0, 8)}</span> is downloading clips server-to-server now. You can safely close your phone browser.
+              Downloading clips in the background — you can safely close your browser.
             </p>
           </div>
         ) : null}
 
         <div className="space-y-4">
-          {/* Fencer Selector */}
+          {/* Fencer Name */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="fencer-select" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
@@ -319,7 +385,7 @@ export function SubmitQueueTab({
             >
               {fencers.map((f) => (
                 <option key={f.id} value={f.name}>
-                  {f.name} ({f.age_categories || f.handedness})
+                  {f.name}
                 </option>
               ))}
             </select>
@@ -338,8 +404,8 @@ export function SubmitQueueTab({
                   onChange={(e) => setNewFencerHand(e.target.value === "Left" ? "Left" : "Right")}
                   className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
                 >
-                  <option value="Right">Right-Handed</option>
-                  <option value="Left">Left-Handed</option>
+                  <option value="Right">Right-Handed (RH)</option>
+                  <option value="Left">Left-Handed (LH)</option>
                 </select>
                 <button
                   type="button"
@@ -352,84 +418,78 @@ export function SubmitQueueTab({
             ) : null}
           </div>
 
-          {/* Opponent Autocomplete */}
-          <div className="relative">
+          {/* Opponent Dropdown + Add Opponent */}
+          <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="opponent-input" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Opponent Name
+              <label htmlFor="opponent-select" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Opponent
               </label>
-              {matchedOpponent ? (
+              <div className="flex items-center gap-3">
+                {selectedOpponent && selectedOpponent.bouts_count > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenOpponent(selectedOpponent.id)}
+                    className="text-xs font-mono font-semibold text-sky-700 hover:underline"
+                  >
+                    H2H {selectedOpponent.record_label} · View Report
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => onOpenOpponent(matchedOpponent.id)}
-                  className="text-xs font-mono font-semibold text-sky-700 hover:underline"
+                  onClick={() => setShowAddOpponent((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900"
                 >
-                  H2H {matchedOpponent.record_label} · View Card
+                  <Plus className="w-3.5 h-3.5" /> Add Opponent
                 </button>
-              ) : null}
+              </div>
             </div>
-            <input
-              id="opponent-input"
-              type="text"
-              value={opponentName}
-              onFocus={() => setShowOppSuggestions(true)}
-              onBlur={() => window.setTimeout(() => setShowOppSuggestions(false), 180)}
-              onChange={(e) => {
-                setOpponentName(e.target.value);
-                setShowOppSuggestions(true);
-              }}
-              placeholder="Start typing opponent name..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
-            />
-            {showOppSuggestions && filteredOpponents.length > 0 ? (
-              <ul className="absolute z-20 left-0 right-0 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
-                {filteredOpponents.map((opp) => (
-                  <li key={opp.id}>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setOpponentName(opp.name);
-                        setOpponentHandedness(opp.handedness);
-                        setShowOppSuggestions(false);
-                      }}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center justify-between gap-2"
-                    >
-                      <span className="text-sm font-medium text-slate-900">{opp.name}</span>
-                      <span className="text-xs font-mono text-slate-500">
-                        {opp.handedness} · {opp.record_label} ({opp.bouts_count}b)
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            <select
+              id="opponent-select"
+              value={selectedOpponentId}
+              onChange={(e) => setSelectedOpponentId(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            >
+              <option value="">
+                {opponents.length === 0 ? "No opponents yet — click + Add Opponent" : "Select opponent..."}
+              </option>
+              {opponents.map((opp) => (
+                <option key={opp.id} value={String(opp.id)}>
+                  {opp.name} ({opp.handedness === "Left" ? "LH" : "RH"})
+                </option>
+              ))}
+            </select>
+
+            {showAddOpponent ? (
+              <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newOppName}
+                  onChange={(e) => setNewOppName(e.target.value)}
+                  placeholder="Opponent full name"
+                  className="flex-1 min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                />
+                <select
+                  value={newOppHand}
+                  onChange={(e) => setNewOppHand(e.target.value === "Left" ? "Left" : "Right")}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
+                >
+                  <option value="Right">Right-Handed (RH)</option>
+                  <option value="Left">Left-Handed (LH)</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={savingOpponent}
+                  onClick={() => void handleAddOpponent()}
+                  className="min-h-[40px] rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {savingOpponent ? "Saving..." : "Save"}
+                </button>
+              </div>
             ) : null}
           </div>
 
-          {/* Segmented Controls: Opponent Handedness & Fencer Strip Side */}
+          {/* Fencer Side on Strip & Bout Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Opponent Handedness
-              </span>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-                {(["Right", "Left"] as const).map((hand) => (
-                  <button
-                    key={hand}
-                    type="button"
-                    onClick={() => setOpponentHandedness(hand)}
-                    className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
-                      opponentHandedness === hand
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {hand}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div>
               <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 Fencer Side on Strip
@@ -451,23 +511,6 @@ export function SubmitQueueTab({
                 ))}
               </div>
             </div>
-          </div>
-
-          {/* Tournament & Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
-              <label htmlFor="tournament-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Tournament / Event &amp; Round
-              </label>
-              <input
-                id="tournament-input"
-                type="text"
-                value={tournamentEvent}
-                onChange={(e) => setTournamentEvent(e.target.value)}
-                placeholder="e.g., Dec SYC - T16"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
 
             <div>
               <label htmlFor="bout-date-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
@@ -478,54 +521,150 @@ export function SubmitQueueTab({
                 type="date"
                 value={boutDate}
                 onChange={(e) => setBoutDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
               />
             </div>
           </div>
 
-          {/* Visual Identifier & Score */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="visual-id-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Visual Identifier <span className="font-normal text-slate-400">(optional)</span>
+          {/* Tournament Name, Event Type, and Round in One Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
+              <label htmlFor="tournament-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Tournament Name
               </label>
               <input
-                id="visual-id-input"
+                id="tournament-input"
                 type="text"
-                value={visualIdentifier}
-                onChange={(e) => setVisualIdentifier(e.target.value)}
-                placeholder="e.g., shorter fencer, white socks"
+                value={tournamentName}
+                onChange={(e) => setTournamentName(e.target.value)}
+                placeholder="e.g., Dec SYC"
                 className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
               />
             </div>
 
-            <div>
-              <label htmlFor="scores-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Final &amp; Period Scores <span className="font-normal text-slate-400">(optional)</span>
+            <div className="sm:col-span-3">
+              <label htmlFor="event-type-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Event Type
               </label>
-              <input
-                id="scores-input"
-                type="text"
-                value={finalScore}
-                onChange={(e) => setFinalScore(e.target.value)}
-                placeholder="e.g., 15-3; P1 10-2"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
+              <select
+                id="event-type-select"
+                value={eventType}
+                onChange={(e) => setEventType(e.target.value as (typeof EVENT_TYPES)[number])}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                {EVENT_TYPES.map((ev) => (
+                  <option key={ev} value={ev}>
+                    {ev}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label htmlFor="round-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Round
+              </label>
+              <select
+                id="round-select"
+                value={round}
+                onChange={(e) => setRound(e.target.value as (typeof ROUNDS)[number])}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                {ROUNDS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Primary Google Photos Picker Action */}
+          {/* Optional Score(s): 3 Period inputs for DE rounds, 1 Final Score input for Pools */}
+          {isDeRound ? (
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-1 mb-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  End-of-Period Scores <span className="font-normal text-slate-400">(optional)</span>
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Enter <span className="font-semibold text-slate-700">{fencerName}</span>&apos;s score first
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label htmlFor="p1-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Period 1
+                  </label>
+                  <input
+                    id="p1-score-input"
+                    type="text"
+                    value={p1Score}
+                    onChange={(e) => setP1Score(e.target.value)}
+                    placeholder="e.g., 5-3"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="p2-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Period 2
+                  </label>
+                  <input
+                    id="p2-score-input"
+                    type="text"
+                    value={p2Score}
+                    onChange={(e) => setP2Score(e.target.value)}
+                    placeholder="e.g., 10-6"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="p3-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Period 3
+                  </label>
+                  <input
+                    id="p3-score-input"
+                    type="text"
+                    value={p3Score}
+                    onChange={(e) => setP3Score(e.target.value)}
+                    placeholder="e.g., 15-9"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-1 mb-1.5">
+                <label htmlFor="pool-score-input" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  Final Score <span className="font-normal text-slate-400">(optional)</span>
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  Enter <span className="font-semibold text-slate-700">{fencerName}</span>&apos;s score first
+                </span>
+              </div>
+              <input
+                id="pool-score-input"
+                type="text"
+                value={poolScore}
+                onChange={(e) => setPoolScore(e.target.value)}
+                placeholder="e.g., 5-3"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              />
+            </div>
+          )}
+
+          {/* Primary Google Photos Picker Action (White button with Google Photos Pinwheel) */}
           <div className="pt-2 space-y-3">
             <button
               type="button"
               disabled={submitting || Boolean(activePicker)}
               onClick={() => void handleStartPicker()}
-              className="w-full min-h-[50px] inline-flex items-center justify-center gap-2.5 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-xl bg-white border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-[0.99] disabled:opacity-60 transition"
             >
               {submitting || activePicker ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin text-slate-600" />
               ) : (
-                <ImagePlus className="w-4 h-4" />
+                <GooglePhotosPinwheel className="w-5 h-5 shrink-0" />
               )}
               {activePicker
                 ? "Waiting for Google Photos Selection..."
@@ -569,7 +708,7 @@ export function SubmitQueueTab({
               <button
                 type="button"
                 onClick={() => setShowLocalUpload((v) => !v)}
-                className="text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5"
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5"
               >
                 <Upload className="w-3.5 h-3.5" />
                 {showLocalUpload ? "Hide direct file upload" : "Or upload video clip(s) directly from device"}
@@ -606,17 +745,12 @@ export function SubmitQueueTab({
         </div>
       </section>
 
-      {/* Right: Live Pipeline Status Queue */}
+      {/* Right: Analysis Queue (no subtitle) */}
       <section className="lg:col-span-5 bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900">
-              Live Analysis Queue
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Stage 1 downloads concurrently; Stage 2 processes 1 bout at a time.
-            </p>
-          </div>
+          <h2 className="text-lg font-bold tracking-tight text-slate-900">
+            Analysis Queue
+          </h2>
           <button
             type="button"
             onClick={() => void onRefreshJobs()}
@@ -629,7 +763,7 @@ export function SubmitQueueTab({
 
         {jobs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 py-10 px-4 text-center text-sm text-slate-500">
-            No queued or completed jobs yet. Submit a bout to begin automatic analysis.
+            No queued or completed videos yet.
           </div>
         ) : (
           <div className="space-y-3">
@@ -700,7 +834,7 @@ export function SubmitQueueTab({
                         onClick={() => onOpenBout(job.bout_id!)}
                         className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                       >
-                        Open Bout
+                        Bout Report
                       </button>
                     ) : null}
                     {isComplete && job.opponent_id ? (
@@ -709,7 +843,7 @@ export function SubmitQueueTab({
                         onClick={() => onOpenOpponent(job.opponent_id!)}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                       >
-                        Scouting Card
+                        Scouting Report
                       </button>
                     ) : null}
                     {!isComplete && !isFailed ? (

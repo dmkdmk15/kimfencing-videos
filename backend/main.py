@@ -23,6 +23,7 @@ from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingReposi
 from backend.schemas import (
     BoutMetadataInput,
     FencerCreateInput,
+    OpponentCreateInput,
     TouchPatchInput,
 )
 from backend.services.gemini_service import GeminiFencingService
@@ -73,16 +74,38 @@ def create_app(
         gemini_service=gemini_service,
     )
 
+    gcs_sync = None
+    if app_settings.gcs_bucket and isinstance(app_repo, SQLiteFencingRepository):
+        from backend.db.gcs_sync import GcsSqliteSync
+
+        gcs_sync = GcsSqliteSync(
+            db_path=app_settings.database_path,
+            bucket_name=app_settings.gcs_bucket,
+            object_name=app_settings.gcs_db_object,
+        )
+
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
-        app_repo.init_db()
-        if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
-            app_repo.seed_extra_fencers(app_settings.default_fencers)
+        if gcs_sync is not None and isinstance(app_repo, SQLiteFencingRepository):
+            gcs_sync.download_if_exists()
+            app_repo.set_on_write(gcs_sync.upload_snapshot)
+            gcs_sync.run_without_upload(app_repo.init_db)
+            if app_settings.default_fencers:
+                gcs_sync.run_without_upload(
+                    lambda: app_repo.seed_extra_fencers(app_settings.default_fencers)
+                )
+            gcs_sync.upload_snapshot()
+        else:
+            app_repo.init_db()
+            if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
+                app_repo.seed_extra_fencers(app_settings.default_fencers)
         pipeline.start()
         try:
             yield
         finally:
             await pipeline.stop()
+            if gcs_sync is not None:
+                gcs_sync.upload_snapshot()
 
     app = FastAPI(
         title="Kim Fencing Video Analyzer",
@@ -91,6 +114,7 @@ def create_app(
     )
     app.state.settings = app_settings
     app.state.repo = app_repo
+    app.state.gcs_sync = gcs_sync
     app.state.http_client = app_http
     app.state.picker_client = picker_client
     app.state.gemini_service = gemini_service
@@ -106,6 +130,7 @@ def create_app(
         return {
             "status": "ok",
             "model": app_settings.gemini_model,
+            "persistence": "gcs" if gcs_sync is not None else "local_sqlite",
             "stage2_queue_depth": pipeline.stage2_queue.qsize(),
         }
 
@@ -485,10 +510,15 @@ def create_app(
     async def get_dashboard(
         fencer: Optional[str] = Query(default=None),
         timeframe: str = Query(default="all", pattern="^(30d|90d|season|all)$"),
+        opponent_handedness: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
-        metrics = current_repo.get_dashboard_metrics(fencer_name=fencer, timeframe=timeframe)
+        metrics = current_repo.get_dashboard_metrics(
+            fencer_name=fencer,
+            timeframe=timeframe,
+            opponent_handedness=opponent_handedness,
+        )
         return metrics
 
     # --- Opponent Scouting Dossiers ---
@@ -500,6 +530,18 @@ def create_app(
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
         return {"opponents": current_repo.list_opponents(query=q)}
+
+    @app.post("/api/opponents")
+    async def create_opponent(
+        payload: OpponentCreateInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        opponent = current_repo.get_or_create_opponent(
+            name=payload.name.strip(),
+            handedness=payload.handedness,
+        )
+        return {"opponent": opponent}
 
     @app.get("/api/opponents/{opponent_id}")
     async def get_opponent_scouting_card(

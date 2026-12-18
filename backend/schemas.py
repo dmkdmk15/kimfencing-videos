@@ -98,6 +98,14 @@ class BoutAnalysisOutput(BaseModel):
     bout_summary: str = Field(
         description="3-4 sentence high-level tactical diagnosis of how the bout was won or lost."
     )
+    key_turning_points: list[str] = Field(
+        default_factory=list,
+        description="1-5 key turning points during the bout where something significant shifted the flow (tactical adjustment, momentum swing start/end, period reset), with timestamps.",
+    )
+    for_next_time: list[str] = Field(
+        default_factory=list,
+        description="3-5 concrete rematch adjustments written directly to our fencer in 'Actionable Cue: specific execution detail with timestamps' format.",
+    )
     what_worked: list[str] = Field(
         description="Top 2-4 repeatable scoring engines that worked for our fencer, with timestamps."
     )
@@ -141,6 +149,16 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "bout_summary": {
             "type": "string",
             "description": "3-4 sentence high-level tactical diagnosis of how the bout was won or lost.",
+        },
+        "key_turning_points": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "1-5 key turning points during the bout when something significant changed the flow (tactical adjustment, start/end of momentum swings), with period and timestamps.",
+        },
+        "for_next_time": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "3-5 concrete rematch adjustments written directly to our fencer in 'Bold Cue Title: concrete tactical and execution detail referencing timestamps from this bout' format.",
         },
         "what_worked": {
             "type": "array",
@@ -213,6 +231,8 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
     },
     "required": [
         "bout_summary",
+        "key_turning_points",
+        "for_next_time",
         "what_worked",
         "tactical_mistakes",
         "execution_errors",
@@ -283,6 +303,11 @@ class FencerCreateInput(BaseModel):
     club: str = Field(default="Maximum Fencing Club", max_length=120)
     age_categories: str = Field(default="Youth Women's Foil", max_length=120)
     focus_areas: str = Field(default="", max_length=2000)
+
+
+class OpponentCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    handedness: Literal["Right", "Left"] = "Right"
 
 
 class TouchPatchInput(BaseModel):

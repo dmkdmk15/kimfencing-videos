@@ -1,14 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   RefreshCw,
   Search,
+  SlidersHorizontal,
+  Trash2,
   UserCheck,
 } from "lucide-react";
-import { getBoutDetail, listBouts, patchTouch, resynthesizeBoutDossier } from "../api";
+import {
+  deleteBout,
+  getBoutDetail,
+  listBouts,
+  patchTouch,
+  resynthesizeBoutDossier,
+} from "../api";
 import {
   formatEnumLabel,
   HABIT_TAG_OPTIONS,
@@ -29,6 +39,10 @@ interface BoutLibraryTabProps {
   onDataChanged: () => Promise<void>;
 }
 
+function isPoolEvent(tournamentEvent: string): boolean {
+  return /\bpools?\b/i.test(tournamentEvent);
+}
+
 export function BoutLibraryTab({
   fencers,
   selectedBoutId,
@@ -38,8 +52,11 @@ export function BoutLibraryTab({
 }: BoutLibraryTabProps) {
   const [filterFencer, setFilterFencer] = useState<string>("all");
   const [filterOpponent, setFilterOpponent] = useState<string>("");
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
+  const [roundFilter, setRoundFilter] = useState<"all" | "pools" | "de">("all");
+  const [tournamentQuery, setTournamentQuery] = useState<string>("");
   const [needsVerificationOnly, setNeedsVerificationOnly] = useState<boolean>(false);
 
   const [bouts, setBouts] = useState<BoutSummary[]>([]);
@@ -47,9 +64,11 @@ export function BoutLibraryTab({
   const [boutDetail, setBoutDetail] = useState<BoutDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [savingTouchId, setSavingTouchId] = useState<number | null>(null);
+  const [deletingBoutId, setDeletingBoutId] = useState<string | null>(null);
   const [editedSinceSync, setEditedSinceSync] = useState<boolean>(false);
   const [resynthesizing, setResynthesizing] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [showTouchLog, setShowTouchLog] = useState<boolean>(false);
 
   async function fetchBouts() {
     setLoadingList(true);
@@ -72,6 +91,23 @@ export function BoutLibraryTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterFencer, filterOpponent, dateFrom, dateTo, needsVerificationOnly]);
 
+  const filteredBouts = useMemo(() => {
+    const tQuery = tournamentQuery.trim().toLowerCase();
+    return bouts.filter((b) => {
+      if (roundFilter === "pools" && !isPoolEvent(b.tournament_event)) return false;
+      if (roundFilter === "de" && isPoolEvent(b.tournament_event)) return false;
+      if (tQuery && !b.tournament_event.toLowerCase().includes(tQuery)) return false;
+      return true;
+    });
+  }, [bouts, roundFilter, tournamentQuery]);
+
+  const activeAdvancedCount =
+    (dateFrom ? 1 : 0) +
+    (dateTo ? 1 : 0) +
+    (roundFilter !== "all" ? 1 : 0) +
+    (tournamentQuery.trim() ? 1 : 0) +
+    (needsVerificationOnly ? 1 : 0);
+
   useEffect(() => {
     if (!selectedBoutId) {
       setBoutDetail(null);
@@ -81,6 +117,7 @@ export function BoutLibraryTab({
     setLoadingDetail(true);
     setEditedSinceSync(false);
     setStatusMessage(null);
+    setShowTouchLog(false);
     getBoutDetail(selectedBoutId)
       .then((detail) => {
         if (active) setBoutDetail(detail);
@@ -105,7 +142,7 @@ export function BoutLibraryTab({
       const res = await patchTouch(boutDetail.id, touch.id, updates);
       setBoutDetail(res.bout);
       setEditedSinceSync(true);
-      setStatusMessage("Touch saved. Click 'Re-synthesize Opponent Dossier' to update scouting card.");
+      setStatusMessage("Touch saved. Click 'Update Scouting Report' to refresh.");
       await fetchBouts();
       await onDataChanged();
     } finally {
@@ -120,10 +157,27 @@ export function BoutLibraryTab({
     try {
       await resynthesizeBoutDossier(boutDetail.id);
       setEditedSinceSync(false);
-      setStatusMessage("Living Opponent Dossier re-synthesized with latest touch edits!");
+      setStatusMessage("Scouting Report updated with latest touch edits!");
       await onDataChanged();
     } finally {
       setResynthesizing(false);
+    }
+  }
+
+  async function handleDeleteBout(boutId: string, label: string) {
+    if (!window.confirm(`Delete bout report "${label}"? This cannot be undone.`)) {
+      return;
+    }
+    setDeletingBoutId(boutId);
+    try {
+      await deleteBout(boutId);
+      if (selectedBoutId === boutId) {
+        onSelectBout(null);
+      }
+      await fetchBouts();
+      await onDataChanged();
+    } finally {
+      setDeletingBoutId(null);
     }
   }
 
@@ -147,7 +201,7 @@ export function BoutLibraryTab({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <UserCheck className="w-4 h-4 text-sky-700" />
-                Open {boutDetail.opponent_name} Card
+                Scouting Report
               </button>
               <button
                 type="button"
@@ -164,7 +218,22 @@ export function BoutLibraryTab({
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5" />
                 )}
-                Re-synthesize Opponent Dossier
+                Update Scouting Report
+              </button>
+              <button
+                type="button"
+                disabled={deletingBoutId === boutDetail.id}
+                onClick={() =>
+                  void handleDeleteBout(
+                    boutDetail.id,
+                    `${boutDetail.fencer_name} vs. ${boutDetail.opponent_name}`
+                  )
+                }
+                title="Delete bout report"
+                aria-label="Delete bout report"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ) : null}
@@ -195,7 +264,6 @@ export function BoutLibraryTab({
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
                     {boutDetail.fencer_name} on {boutDetail.fencer_side} · Opponent {boutDetail.opponent_handedness}-handed
-                    {boutDetail.visual_identifier ? ` · ID: ${boutDetail.visual_identifier}` : ""}
                   </p>
                 </div>
 
@@ -225,6 +293,51 @@ export function BoutLibraryTab({
                 </h3>
                 <p className="text-sm leading-relaxed text-slate-800">{boutDetail.bout_summary}</p>
               </div>
+
+              {/* Key Touches */}
+              {boutDetail.key_turning_points && boutDetail.key_turning_points.length > 0 ? (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900 mb-2">
+                    Key Touches
+                  </h3>
+                  <ul className="space-y-2 text-sm text-slate-800 list-disc pl-4">
+                    {boutDetail.key_turning_points.map((item, i) => (
+                      <li key={i} className="leading-relaxed">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {/* For Next Time */}
+              {boutDetail.for_next_time && boutDetail.for_next_time.length > 0 ? (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-sky-900 mb-2.5">
+                    For Next Time
+                  </h3>
+                  <ul className="space-y-2.5 text-sm text-slate-800 list-disc pl-4">
+                    {boutDetail.for_next_time.map((item, i) => {
+                      const colonIdx = item.indexOf(":");
+                      if (colonIdx > 0 && colonIdx < 90) {
+                        const title = item.slice(0, colonIdx);
+                        const detail = item.slice(colonIdx + 1).trim();
+                        return (
+                          <li key={i} className="leading-relaxed">
+                            <span className="font-semibold text-slate-900">{title}:</span>{" "}
+                            <span>{detail}</span>
+                          </li>
+                        );
+                      }
+                      return (
+                        <li key={i} className="leading-relaxed">
+                          {item}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
 
               {/* Tactical vs Execution & What Worked */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -274,35 +387,56 @@ export function BoutLibraryTab({
               </div>
             </section>
 
-            {/* Touch-by-Touch Editable Log */}
-            <section className="bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            {/* Collapsible Touch-by-Touch Editable Log (hidden by default) */}
+            <section className="bg-white border border-strip-hairline rounded-2xl shadow-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowTouchLog((v) => !v)}
+                className="w-full px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50/70 transition"
+              >
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     Touch-by-Touch Log ({boutDetail.touches.length})
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Edit result, habit tag, error type, action summary, or verification flag inline.
+                    {showTouchLog
+                      ? "Edit result, habit, error type, summary, or verification flag inline."
+                      : "Click to expand individual touches and inline editor."}
                   </p>
                 </div>
-                {boutDetail.verification_count > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {boutDetail.verification_count} flagged for review
+                <div className="flex items-center gap-2">
+                  {boutDetail.verification_count > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {boutDetail.verification_count} flagged for review
+                    </span>
+                  ) : null}
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    {showTouchLog ? (
+                      <>
+                        Hide <ChevronUp className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        Expand <ChevronDown className="w-3.5 h-3.5" />
+                      </>
+                    )}
                   </span>
-                ) : null}
-              </div>
+                </div>
+              </button>
 
-              <div className="space-y-3">
-                {boutDetail.touches.map((touch) => (
-                  <TouchEditorRow
-                    key={touch.id}
-                    touch={touch}
-                    saving={savingTouchId === touch.id}
-                    onSave={(updates) => handleTouchUpdate(touch, updates)}
-                  />
-                ))}
-              </div>
+              {showTouchLog ? (
+                <div className="px-5 pb-5 sm:px-6 sm:pb-6 pt-1 space-y-3 border-t border-slate-100">
+                  {boutDetail.touches.map((touch) => (
+                    <TouchEditorRow
+                      key={touch.id}
+                      touch={touch}
+                      saving={savingTouchId === touch.id}
+                      onSave={(updates) => handleTouchUpdate(touch, updates)}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </section>
           </>
         )}
@@ -312,10 +446,10 @@ export function BoutLibraryTab({
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div>
+      {/* Compact Filters + Collapsible Advanced Search */}
+      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-4">
             <label htmlFor="lib-fencer" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Fencer
             </label>
@@ -334,7 +468,7 @@ export function BoutLibraryTab({
             </select>
           </div>
 
-          <div>
+          <div className="sm:col-span-5">
             <label htmlFor="lib-opp" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Opponent
             </label>
@@ -351,44 +485,98 @@ export function BoutLibraryTab({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="lib-from" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              From Date
-            </label>
-            <input
-              id="lib-from"
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="lib-to" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              To Date
-            </label>
-            <input
-              id="lib-to"
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <label className="w-full min-h-[40px] flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={needsVerificationOnly}
-                onChange={(e) => setNeedsVerificationOnly(e.target.checked)}
-                className="rounded border-slate-300 text-amber-600 focus:ring-amber-600"
-              />
-              Needs Verification Only
-            </label>
+          <div className="sm:col-span-3">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Advanced search</span>
+              {activeAdvancedCount > 0 ? (
+                <span className="font-mono text-[10px] bg-slate-900 text-white px-1.5 py-0.2 rounded-full">
+                  {activeAdvancedCount}
+                </span>
+              ) : null}
+              {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
+
+        {showAdvanced ? (
+          <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label htmlFor="lib-tournament" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Tournament Name
+              </label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                <input
+                  id="lib-tournament"
+                  type="text"
+                  value={tournamentQuery}
+                  onChange={(e) => setTournamentQuery(e.target.value)}
+                  placeholder="e.g., Dec SYC"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white pl-8 pr-3 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="lib-round" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Round Type
+              </label>
+              <select
+                id="lib-round"
+                value={roundFilter}
+                onChange={(e) => setRoundFilter(e.target.value as "all" | "pools" | "de")}
+                className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="all">All (Pools &amp; DE)</option>
+                <option value="pools">Pools</option>
+                <option value="de">DE</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="lib-from" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                From Date
+              </label>
+              <input
+                id="lib-from"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="lib-to" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                To Date
+              </label>
+              <input
+                id="lib-to"
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
+              />
+            </div>
+
+            <div className="flex items-end">
+              <label className="w-full min-h-[40px] flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={needsVerificationOnly}
+                  onChange={(e) => setNeedsVerificationOnly(e.target.checked)}
+                  className="rounded border-slate-300 text-amber-600 focus:ring-amber-600"
+                />
+                Needs Verification
+              </label>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Bouts List */}
@@ -396,18 +584,25 @@ export function BoutLibraryTab({
         <div className="bg-white border border-strip-hairline rounded-2xl p-10 flex items-center justify-center text-slate-500 gap-2">
           <Loader2 className="w-5 h-5 animate-spin" /> Loading bout library...
         </div>
-      ) : bouts.length === 0 ? (
+      ) : filteredBouts.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">
           No analyzed bouts match the selected filters yet.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {bouts.map((bout) => (
-            <button
+          {filteredBouts.map((bout) => (
+            <div
               key={bout.id}
-              type="button"
               onClick={() => onSelectBout(bout.id)}
-              className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-3"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectBout(bout.id);
+                }
+              }}
+              className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-3 cursor-pointer"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -441,9 +636,6 @@ export function BoutLibraryTab({
               <p className="text-sm text-slate-600 line-clamp-2">{bout.bout_summary}</p>
 
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                <span className="font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                  {bout.touches_for}F / {bout.touches_against}A
-                </span>
                 <span className="bg-rose-50 text-rose-800 px-2 py-0.5 rounded">
                   Tactical: {bout.tactical_touch_errors}
                 </span>
@@ -451,12 +643,28 @@ export function BoutLibraryTab({
                   Execution: {bout.execution_touch_errors}
                 </span>
                 {bout.verification_count > 0 ? (
-                  <span className="ml-auto inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">
+                  <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">
                     <AlertTriangle className="w-3 h-3" /> {bout.verification_count} verify
                   </span>
                 ) : null}
+                <button
+                  type="button"
+                  disabled={deletingBoutId === bout.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleDeleteBout(
+                      bout.id,
+                      `${bout.fencer_name} vs. ${bout.opponent_name}`
+                    );
+                  }}
+                  title="Delete bout report"
+                  aria-label="Delete bout report"
+                  className="ml-auto p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}
@@ -541,8 +749,8 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                 : "border-rose-300 bg-rose-50 text-rose-900"
             }`}
           >
-            <option value="touch_for">Touch For (Green)</option>
-            <option value="touch_against">Touch Against (Red)</option>
+            <option value="touch_for">Touch Scored (Green)</option>
+            <option value="touch_against">Touch Received (Red)</option>
           </select>
         </div>
 

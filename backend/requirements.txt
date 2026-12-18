@@ -4,3 +4,4 @@ pydantic>=2.10.0
 python-multipart>=0.0.18
 urllib3>=2.2.0
 google-genai>=3.8.0
+google-cloud-storage>=2.18.0

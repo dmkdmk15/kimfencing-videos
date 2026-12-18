@@ -182,7 +182,12 @@ class FencingRepositoryProtocol(Protocol):
     def get_bout(self, bout_id: str) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def delete_bout(self, bout_id: str) -> bool: ...
-    def get_dashboard_metrics(self, fencer_name: Optional[str] = None, timeframe: str = "all") -> dict[str, Any]: ...
+    def get_dashboard_metrics(
+        self,
+        fencer_name: Optional[str] = None,
+        timeframe: str = "all",
+        opponent_handedness: Optional[str] = None,
+    ) -> dict[str, Any]: ...
     def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
     def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]: ...
     def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
@@ -192,8 +197,12 @@ class FencingRepositoryProtocol(Protocol):
 class SQLiteFencingRepository:
     """Clean SQLite repository using WAL mode; designed to swap cleanly to PostgreSQL/Firestore."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, on_write: Optional[Any] = None) -> None:
         self.db_path = Path(db_path)
+        self._on_write = on_write
+
+    def set_on_write(self, callback: Optional[Any]) -> None:
+        self._on_write = callback
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -201,18 +210,22 @@ class SQLiteFencingRepository:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=15.0)
         conn.row_factory = sqlite3.Row
+        had_changes = False
         try:
             conn.execute("PRAGMA foreign_keys = ON;")
             if str(self.db_path) != ":memory:":
                 conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA busy_timeout = 5000;")
             yield conn
+            had_changes = conn.total_changes > 0
             conn.commit()
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
+        if had_changes and self._on_write is not None:
+            self._on_write()
 
     def init_db(self) -> None:
         with self._connect() as conn:
@@ -306,6 +319,8 @@ class SQLiteFencingRepository:
                     tactical_mistakes_json TEXT NOT NULL,
                     execution_errors_json TEXT NOT NULL,
                     opponent_adjustments_json TEXT NOT NULL,
+                    key_turning_points_json TEXT NOT NULL DEFAULT '[]',
+                    for_next_time_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -334,6 +349,18 @@ class SQLiteFencingRepository:
                 CREATE INDEX IF NOT EXISTS idx_touches_bout ON touches(bout_id, touch_order);
                 """
             )
+            existing_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(bouts)").fetchall()
+            }
+            if "key_turning_points_json" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE bouts ADD COLUMN key_turning_points_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "for_next_time_json" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE bouts ADD COLUMN for_next_time_json TEXT NOT NULL DEFAULT '[]'"
+                )
             now = utcnow_iso()
             for seed in DEFAULT_FENCER_SEEDS:
                 conn.execute(
@@ -842,8 +869,9 @@ class SQLiteFencingRepository:
                     tournament_event, final_score, bout_date, clip_filenames_json,
                     bout_summary, what_worked_json, tactical_mistakes_json,
                     execution_errors_json, opponent_adjustments_json,
+                    key_turning_points_json, for_next_time_json,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     bout_id,
@@ -863,6 +891,8 @@ class SQLiteFencingRepository:
                     json.dumps(analysis.tactical_mistakes),
                     json.dumps(analysis.execution_errors),
                     json.dumps(analysis.opponent_adjustments),
+                    json.dumps(analysis.key_turning_points),
+                    json.dumps(analysis.for_next_time),
                     now,
                     now,
                 ),
@@ -988,6 +1018,8 @@ class SQLiteFencingRepository:
                 "tactical_mistakes": json.loads(row["tactical_mistakes_json"] or "[]"),
                 "execution_errors": json.loads(row["execution_errors_json"] or "[]"),
                 "opponent_adjustments": json.loads(row["opponent_adjustments_json"] or "[]"),
+                "key_turning_points": json.loads(row["key_turning_points_json"] or "[]"),
+                "for_next_time": json.loads(row["for_next_time_json"] or "[]"),
                 "touches": touches,
                 "touch_count": len(touches),
                 "touches_for": touches_for,
@@ -1107,6 +1139,7 @@ class SQLiteFencingRepository:
         self,
         fencer_name: Optional[str] = None,
         timeframe: str = "all",
+        opponent_handedness: Optional[str] = None,
     ) -> dict[str, Any]:
         start_date = compute_timeframe_start(timeframe)
         clauses: list[str] = []
@@ -1117,6 +1150,9 @@ class SQLiteFencingRepository:
         if start_date:
             clauses.append("b.bout_date >= ?")
             params.append(start_date)
+        if opponent_handedness and opponent_handedness.lower() in ("right", "left"):
+            clauses.append("LOWER(b.opponent_handedness) = LOWER(?)")
+            params.append(opponent_handedness.strip())
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
@@ -1131,7 +1167,7 @@ class SQLiteFencingRepository:
                 params,
             ).fetchall()
 
-            touch_rows = conn.execute(
+            all_touch_rows = conn.execute(
                 f"""
                 SELECT t.*, b.bout_date, b.opponent_name, b.tournament_event
                 FROM touches t
@@ -1143,10 +1179,11 @@ class SQLiteFencingRepository:
             ).fetchall()
 
         total_bouts = len(bout_rows)
+        needs_verification_count = sum(1 for r in all_touch_rows if r["needs_verification"])
+        touch_rows = [r for r in all_touch_rows if not r["needs_verification"]]
         total_touches = len(touch_rows)
         touches_for = sum(1 for r in touch_rows if r["result"] == "touch_for")
         touches_against = sum(1 for r in touch_rows if r["result"] == "touch_against")
-        needs_verification_count = sum(1 for r in touch_rows if r["needs_verification"])
 
         # 1. Negative habit tags costing touches & positive scoring engines
         neg_counts: dict[str, int] = {}

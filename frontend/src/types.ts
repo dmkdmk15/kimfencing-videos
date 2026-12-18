@@ -52,25 +52,35 @@ export const BOUT_PHASES: { value: BoutPhase; label: string }[] = [
   { value: "close_quarters", label: "Close Quarters" },
 ];
 
-export const HABIT_TAG_OPTIONS: { value: HabitTag; label: string; kind: "neutral" | "error" | "positive" }[] = [
-  { value: "none", label: "None / Clean Touch", kind: "neutral" },
-  { value: "high_panic_parry", label: "High Panic Parry", kind: "error" },
-  { value: "collapsed_distance", label: "Collapsed Distance", kind: "error" },
-  { value: "passive_retreat", label: "Passive Retreat", kind: "error" },
-  { value: "static_feet", label: "Static Feet", kind: "error" },
-  { value: "predictable_tempo", label: "Predictable Tempo", kind: "error" },
-  { value: "counter_into_lunge", label: "Counter Into Lunge", kind: "error" },
-  { value: "late_takeover", label: "Late Takeover", kind: "error" },
-  { value: "telegraphed_finish", label: "Telegraphed Finish", kind: "error" },
-  { value: "missed_search", label: "Missed Search", kind: "error" },
-  { value: "rushed_riposte", label: "Rushed Riposte", kind: "error" },
-  { value: "late_finish", label: "Late Finish", kind: "error" },
-  { value: "positive_compact_parry_riposte", label: "+ Compact Parry-Riposte", kind: "positive" },
-  { value: "positive_controlled_march", label: "+ Controlled March", kind: "positive" },
-  { value: "positive_distance_pull", label: "+ Distance Pull", kind: "positive" },
-  { value: "positive_fast_initiative", label: "+ Fast Initiative", kind: "positive" },
-  { value: "positive_aip_disruption", label: "+ AiP Disruption", kind: "positive" },
+export const HABIT_TAG_OPTIONS: {
+  value: HabitTag;
+  label: string;
+  description: string;
+  kind: "neutral" | "error" | "positive";
+}[] = [
+  { value: "none", label: "None / Clean Touch", description: "Standard touch with no recurring habit noted.", kind: "neutral" },
+  { value: "high_panic_parry", label: "High Panic Parry", description: "Reaching high above the chest to parry, leaving the lower target open.", kind: "error" },
+  { value: "collapsed_distance", label: "Collapsed Distance", description: "Stepping in too close before finishing, getting jammed into infighting.", kind: "error" },
+  { value: "passive_retreat", label: "Passive Retreat", description: "Backing up without threatening blade or space, giving away strip control.", kind: "error" },
+  { value: "static_feet", label: "Static Feet", description: "Pausing flat-footed during an exchange instead of keeping active footwork.", kind: "error" },
+  { value: "predictable_tempo", label: "Predictable Tempo", description: "Repeating the same rhythm off the line or on attack, making timing easy to read.", kind: "error" },
+  { value: "counter_into_lunge", label: "Counter Into Lunge", description: "Throwing a late counterattack into an opponent's committed lunge with right-of-way.", kind: "error" },
+  { value: "late_takeover", label: "Late Takeover", description: "Waiting too long to take back right-of-way after pulling the opponent short.", kind: "error" },
+  { value: "telegraphed_finish", label: "Telegraphed Finish", description: "Pulling back the arm or signaling the final attack early so the opponent can parry.", kind: "error" },
+  { value: "missed_search", label: "Missed Search", description: "Sweeping for the opponent's blade and missing, opening up a direct hit.", kind: "error" },
+  { value: "rushed_riposte", label: "Rushed Riposte", description: "Hurrying the riposte off-balance after a good parry and missing target.", kind: "error" },
+  { value: "late_finish", label: "Late Finish", description: "Holding the final extension too long on a march and losing right-of-way.", kind: "error" },
+  { value: "positive_compact_parry_riposte", label: "Compact Parry-Riposte", description: "Tight, chest-height parry followed by a crisp, controlled riposte.", kind: "positive" },
+  { value: "positive_controlled_march", label: "Controlled March", description: "Steady forward pressure keeping distance and finishing cleanly on time.", kind: "positive" },
+  { value: "positive_distance_pull", label: "Distance Pull", description: "Drawing the opponent's attack short with footwork and taking over cleanly.", kind: "positive" },
+  { value: "positive_fast_initiative", label: "Fast Initiative", description: "Winning right-of-way cleanly off the line with explosive, well-timed footwork.", kind: "positive" },
+  { value: "positive_aip_disruption", label: "Attack-in-Prep Disruption", description: "Breaking up an opponent's withdrawn-arm march with a timely attack into preparation.", kind: "positive" },
 ];
+
+export function getHabitDescription(value: string): string {
+  const habit = HABIT_TAG_OPTIONS.find((h) => h.value === value);
+  return habit?.description ?? "";
+}
 
 export function formatEnumLabel(value: string): string {
   const habit = HABIT_TAG_OPTIONS.find((h) => h.value === value);
@@ -214,6 +224,8 @@ export interface BoutDetail extends BoutSummary {
   tactical_mistakes: string[];
   execution_errors: string[];
   opponent_adjustments: string[];
+  key_turning_points: string[];
+  for_next_time: string[];
   touches: TouchRecord[];
 }
 

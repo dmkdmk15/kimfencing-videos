@@ -784,6 +784,68 @@ class FencingAppEndToEndTests(unittest.TestCase):
         unauth_status, _, _ = self._req(opener, "GET", "/api/auth/me")
         self.assertEqual(unauth_status, 401)
 
+    def test_05_gcs_sqlite_sync_restores_and_persists(self) -> None:
+        from backend.db.gcs_sync import GcsSqliteSync
+        from backend.db.repository import SQLiteFencingRepository
+
+        class _FakeBlob:
+            def __init__(self, store: dict[str, bytes], key: str) -> None:
+                self._store = store
+                self._key = key
+
+            def exists(self) -> bool:
+                return self._key in self._store
+
+            def upload_from_filename(self, filename: str, content_type: str = "") -> None:
+                self._store[self._key] = Path(filename).read_bytes()
+
+            def download_to_filename(self, filename: str) -> None:
+                Path(filename).write_bytes(self._store[self._key])
+
+        class _FakeBucket:
+            def __init__(self, store: dict[str, bytes]) -> None:
+                self._store = store
+
+            def blob(self, name: str) -> _FakeBlob:
+                return _FakeBlob(self._store, name)
+
+        class _FakeGcsClient:
+            def __init__(self) -> None:
+                self.store: dict[str, bytes] = {}
+
+            def bucket(self, _name: str) -> _FakeBucket:
+                return _FakeBucket(self.store)
+
+        fake_client = _FakeGcsClient()
+        with tempfile.TemporaryDirectory() as tmp:
+            db1 = Path(tmp) / "container1.db"
+            sync1 = GcsSqliteSync(
+                db_path=db1,
+                bucket_name="kimfencing-videos-data",
+                object_name="db/kimfencing.db",
+                client=fake_client,
+            )
+            self.assertFalse(sync1.download_if_exists())
+            repo1 = SQLiteFencingRepository(db1, on_write=sync1.upload_snapshot)
+            repo1.init_db()
+            repo1.get_or_create_opponent("Claire Zhu", "Left")
+            self.assertIn("db/kimfencing.db", fake_client.store)
+
+            # Simulate a fresh Cloud Run container restoring from GCS
+            db2 = Path(tmp) / "container2.db"
+            sync2 = GcsSqliteSync(
+                db_path=db2,
+                bucket_name="kimfencing-videos-data",
+                object_name="db/kimfencing.db",
+                client=fake_client,
+            )
+            self.assertTrue(sync2.download_if_exists())
+            repo2 = SQLiteFencingRepository(db2)
+            opps = repo2.list_opponents()
+            self.assertEqual(len(opps), 1)
+            self.assertEqual(opps[0]["name"], "Claire Zhu")
+            self.assertEqual(opps[0]["handedness"], "Left")
+
 
 if __name__ == "__main__":
     unittest.main()

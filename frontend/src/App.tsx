@@ -4,7 +4,6 @@ import {
   Film,
   LogOut,
   PlusCircle,
-  ShieldCheck,
   Users,
 } from "lucide-react";
 import {
@@ -17,7 +16,6 @@ import {
 } from "./api";
 import { ForbiddenScreen, LoginScreen } from "./components/AuthScreens";
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
-import { CrossedFoilsIcon } from "./components/CrossedFoilsIcon";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
@@ -146,29 +144,17 @@ export function App() {
   }
 
   const tabs: { id: ActiveTab; label: string; shortLabel: string; icon: typeof PlusCircle }[] = [
-    { id: "submit", label: "Submit & Queue", shortLabel: "Submit", icon: PlusCircle },
+    { id: "submit", label: "Video Upload", shortLabel: "Upload", icon: PlusCircle },
     { id: "library", label: "Bout Library", shortLabel: "Bouts", icon: Film },
-    { id: "dashboard", label: "Habits & Trends", shortLabel: "Habits", icon: BarChart3 },
-    { id: "dossiers", label: "Scouting Cards", shortLabel: "Scouting", icon: Users },
+    { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
+    { id: "dossiers", label: "Scouting Reports", shortLabel: "Scouting", icon: Users },
   ];
 
   return (
     <div className="min-h-screen bg-strip-bg pb-24 md:pb-10">
-      {/* Top Bar */}
+      {/* Top Bar — Clean 4-Tab Selector */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-strip-hairline">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CrossedFoilsIcon className="w-8 h-8 text-slate-900 shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 truncate">
-                Kim Fencing Video Analyzer
-              </h1>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                Video Analysis Tool for the Kim Sisters
-              </p>
-            </div>
-          </div>
-
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Desktop Tab Switcher */}
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             {tabs.map((tab) => {
@@ -179,7 +165,7 @@ export function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
                     isActive
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -197,22 +183,21 @@ export function App() {
             })}
           </nav>
 
-          {/* User Chip & Logout */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-xl">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-              <span className="max-w-[140px] truncate font-medium">{user.email}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              title="Sign out"
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
+          {/* Mobile active tab title */}
+          <span className="md:hidden text-sm font-semibold text-slate-900">
+            {tabs.find((t) => t.id === activeTab)?.label}
+          </span>
+
+          {/* Logout */}
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            title={`Sign out (${user.email})`}
+            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign out</span>
+          </button>
         </div>
       </header>
 
@@ -224,6 +209,7 @@ export function App() {
             opponents={opponents}
             jobs={jobs}
             onRefreshFencers={refreshFencers}
+            onRefreshOpponents={refreshOpponents}
             onRefreshJobs={async () => {
               await refreshJobs();
               await refreshOpponents();

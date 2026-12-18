@@ -172,6 +172,12 @@ export async function getBoutDetail(boutId: string): Promise<BoutDetail> {
   return data.bout;
 }
 
+export async function deleteBout(boutId: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/bouts/${encodeURIComponent(boutId)}`, {
+    method: "DELETE",
+  });
+}
+
 export async function patchTouch(
   boutId: string,
   touchId: number,
@@ -202,11 +208,25 @@ export async function resynthesizeBoutDossier(boutId: string): Promise<OpponentS
 
 export async function getDashboardMetrics(
   fencer: string,
-  timeframe: "30d" | "90d" | "season" | "all"
+  timeframe: "30d" | "90d" | "season" | "all",
+  opponentHandedness: "all" | "Right" | "Left" = "all"
 ): Promise<DashboardMetrics> {
   const params = new URLSearchParams({ timeframe });
   if (fencer && fencer !== "all") params.set("fencer", fencer);
+  if (opponentHandedness !== "all") params.set("opponent_handedness", opponentHandedness);
   return apiFetch<DashboardMetrics>(`/api/dashboard?${params.toString()}`);
+}
+
+export async function createOpponent(payload: {
+  name: string;
+  handedness: "Right" | "Left";
+}): Promise<OpponentSummary> {
+  const data = await apiFetch<{ opponent: OpponentSummary }>("/api/opponents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return data.opponent;
 }
 
 export async function getOpponentScoutingCard(opponentId: number): Promise<OpponentScoutingCard> {

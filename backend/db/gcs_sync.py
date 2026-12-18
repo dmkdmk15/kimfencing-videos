@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+class GcsSqliteSync:
+    """Persists a local SQLite database file to Google Cloud Storage across Cloud Run restarts.
+
+    - On container startup, downloads the latest snapshot from ``gs://<bucket>/<object>`` if it exists.
+    - After each committed write transaction, creates an ACID-consistent SQLite backup snapshot
+      (safe with WAL mode) and uploads it atomically to GCS.
+    """
+
+    def __init__(
+        self,
+        *,
+        db_path: Path,
+        bucket_name: str,
+        object_name: str = "db/kimfencing.db",
+        client: Optional[Any] = None,
+    ) -> None:
+        self.db_path = Path(db_path)
+        self.bucket_name = bucket_name.strip()
+        self.object_name = object_name.strip().lstrip("/") or "db/kimfencing.db"
+        self._client = client
+        self._lock = threading.Lock()
+        self._suppress_uploads = False
+
+    def _get_client(self) -> Any:
+        if self._client is not None:
+            return self._client
+        from google.cloud import storage  # type: ignore
+
+        self._client = storage.Client()
+        return self._client
+
+    def _get_blob(self) -> Any:
+        client = self._get_client()
+        bucket = client.bucket(self.bucket_name)
+        return bucket.blob(self.object_name)
+
+    def download_if_exists(self) -> bool:
+        """Restore SQLite database from GCS if a remote snapshot exists."""
+        if not self.bucket_name or str(self.db_path) == ":memory:":
+            return False
+        with self._lock:
+            blob = self._get_blob()
+            if not blob.exists():
+                logger.info(
+                    "No existing SQLite snapshot at gs://%s/%s; starting fresh.",
+                    self.bucket_name,
+                    self.object_name,
+                )
+                return False
+
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix="gcs_restore_", suffix=".db", dir=str(self.db_path.parent)
+            )
+            os.close(fd)
+            tmp_path = Path(tmp_name)
+            try:
+                blob.download_to_filename(str(tmp_path))
+                # Remove any stale WAL/SHM sidecars before swapping in the clean snapshot
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(f"{self.db_path}{suffix}")
+                    if sidecar.exists():
+                        sidecar.unlink()
+                os.replace(tmp_path, self.db_path)
+                logger.info(
+                    "Restored SQLite database from gs://%s/%s -> %s",
+                    self.bucket_name,
+                    self.object_name,
+                    self.db_path,
+                )
+                return True
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+
+    def upload_snapshot(self) -> bool:
+        """Create a consistent SQLite backup snapshot and upload it to GCS."""
+        if (
+            self._suppress_uploads
+            or not self.bucket_name
+            or str(self.db_path) == ":memory:"
+            or not self.db_path.is_file()
+        ):
+            return False
+
+        with self._lock:
+            fd, tmp_name = tempfile.mkstemp(
+                prefix="gcs_backup_", suffix=".db", dir=str(self.db_path.parent)
+            )
+            os.close(fd)
+            tmp_path = Path(tmp_name)
+            try:
+                src = sqlite3.connect(str(self.db_path), timeout=15.0)
+                dst = sqlite3.connect(str(tmp_path))
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+                    src.close()
+
+                blob = self._get_blob()
+                blob.upload_from_filename(
+                    str(tmp_path),
+                    content_type="application/vnd.sqlite3",
+                )
+                return True
+            except Exception:
+                logger.exception(
+                    "Failed to upload SQLite snapshot to gs://%s/%s",
+                    self.bucket_name,
+                    self.object_name,
+                )
+                return False
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+
+    def run_without_upload(self, fn: Any) -> Any:
+        """Run initialization/migration without triggering redundant mid-startup uploads."""
+        self._suppress_uploads = True
+        try:
+            return fn()
+        finally:
+            self._suppress_uploads = False

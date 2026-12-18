@@ -119,7 +119,9 @@ class GeminiFencingService:
     ) -> str:
         fencer_name = metadata["fencer_name"]
         side = metadata.get("fencer_side", "Left")
-        visual_id = (metadata.get("visual_identifier") or "").strip() or "standard foil kit"
+        visual_id = (metadata.get("visual_identifier") or "").strip() or (
+            "name typically printed on the back of their lamé; camera is often positioned behind our fencer"
+        )
         opponent_name = metadata["opponent_name"]
         opp_hand = metadata.get("opponent_handedness", "Right")
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
@@ -209,13 +211,16 @@ class GeminiFencingService:
                         f"{focus_context}\n\n"
                         "Instructions: Analyze all uploaded period clips sequentially and log every scoring touch "
                         "with MM:SS timestamp within the corresponding clip/period, strip_zone, phase, result, "
-                        "error_type, habit_tag, opp_tendency, action_summary, and needs_verification."
+                        "error_type, habit_tag, opp_tendency, action_summary, and needs_verification. "
+                        "Also include 1-5 key_turning_points (major tactical shifts or momentum swings with timestamps) "
+                        "and 3-5 for_next_time rematch adjustments written directly to our fencer in "
+                        "'Actionable Cue Title: specific tactical and execution detail referencing timestamps' format."
                     ),
                 }
             )
 
             if on_status:
-                on_status(f"Analyzing {total} clip(s) with Gemini ({self.settings.gemini_model})...")
+                on_status(f"Analyzing {total} clip(s)...")
 
             interaction = _call_with_transient_retry(
                 lambda: client.interactions.create(
