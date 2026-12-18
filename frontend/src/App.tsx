@@ -188,16 +188,24 @@ export function App() {
             {tabs.find((t) => t.id === activeTab)?.label}
           </span>
 
-          {/* Logout */}
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            title={`Sign out (${user.email})`}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign out</span>
-          </button>
+          {/* Signed-in email & Logout */}
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <span
+              title={`Signed in as ${user.email}`}
+              className="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-xl max-w-[140px] sm:max-w-[210px] truncate"
+            >
+              {user.email}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              title={`Sign out (${user.email})`}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
         </div>
       </header>
 
