@@ -48,7 +48,7 @@ interface SubmitQueueTabProps {
   onRefreshOpponents: () => Promise<void>;
   onRefreshJobs: () => Promise<void>;
   onOpenBout: (boutId: string) => void;
-  onOpenOpponent: (opponentId: number) => void;
+  onOpenOpponent: (opponentId: number, fencerName?: string) => void;
 }
 
 const EVENT_TYPES = ["Y10", "Y12", "Y14", "CDT", "JNR", "SNR"] as const;
@@ -115,7 +115,6 @@ export function SubmitQueueTab({
 }: SubmitQueueTabProps) {
   const [fencerName, setFencerName] = useState<string>(fencers[0]?.name ?? "Rylie Kim");
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>("");
-  const [fencerSide, setFencerSide] = useState<"Left" | "Right">("Left");
   const [tournamentName, setTournamentName] = useState<string>("");
   const [savedRecentTournaments, setSavedRecentTournaments] = useState<string[]>(() => {
     try {
@@ -384,7 +383,7 @@ export function SubmitQueueTab({
       fencer_name: fencerName.trim(),
       opponent_name: selectedOpponent.name,
       opponent_handedness: selectedOpponent.handedness,
-      fencer_side: fencerSide,
+      fencer_side: "Auto",
       visual_identifier: "",
       tournament_event: `${tournamentName.trim()} · ${eventType} · ${round}`,
       final_score: inferredFinal,
@@ -727,42 +726,18 @@ export function SubmitQueueTab({
             ) : null}
           </div>
 
-          {/* Fencer Side on Strip & Bout Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Fencer Side on Strip
-              </span>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-                {(["Left", "Right"] as const).map((side) => (
-                  <button
-                    key={side}
-                    type="button"
-                    onClick={() => setFencerSide(side)}
-                    className={`min-h-[40px] rounded-lg text-sm font-semibold transition ${
-                      fencerSide === side
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {side}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="bout-date-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Bout Date
-              </label>
-              <input
-                id="bout-date-input"
-                type="date"
-                value={boutDate}
-                onChange={(e) => setBoutDate(e.target.value)}
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
+          {/* Bout Date */}
+          <div>
+            <label htmlFor="bout-date-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              Bout Date
+            </label>
+            <input
+              id="bout-date-input"
+              type="date"
+              value={boutDate}
+              onChange={(e) => setBoutDate(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            />
           </div>
 
           {/* Tournament Name, Event Type, and Round in One Row */}
@@ -1060,22 +1035,24 @@ export function SubmitQueueTab({
             </div>
           )}
 
-          {/* Primary Google Photos Picker Action (White button with Google Photos Pinwheel) */}
+          {/* Primary Google Photos Picker Action (Blue button with Google Photos Pinwheel) */}
           <div className="pt-2 space-y-3">
             <button
               type="button"
               disabled={submitting || Boolean(activePicker) || hasScoreError}
               onClick={() => void handleStartPicker()}
-              className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-xl bg-white border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-[0.99] disabled:opacity-60 transition"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2.5 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 active:scale-[0.99] disabled:opacity-60 transition"
             >
               {submitting || activePicker ? (
-                <Loader2 className="w-4 h-4 animate-spin text-slate-600" />
+                <Loader2 className="w-4 h-4 animate-spin text-white" />
               ) : (
-                <GooglePhotosPinwheel className="w-5 h-5 shrink-0" />
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-xs shrink-0">
+                  <GooglePhotosPinwheel className="w-4 h-4" />
+                </span>
               )}
               {activePicker
                 ? "Waiting for Google Photos Selection..."
-                : "Select Videos from Google Photos"}
+                : "Select from Google Photos"}
             </button>
 
             {activePicker ? (
@@ -1251,7 +1228,7 @@ export function SubmitQueueTab({
                     {isComplete && job.opponent_id ? (
                       <button
                         type="button"
-                        onClick={() => onOpenOpponent(job.opponent_id!)}
+                        onClick={() => onOpenOpponent(job.opponent_id!, job.metadata.fencer_name)}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                       >
                         Scouting Report

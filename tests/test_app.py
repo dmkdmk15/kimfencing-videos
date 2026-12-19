@@ -892,6 +892,132 @@ class FencingAppEndToEndTests(unittest.TestCase):
             self.assertEqual(opps[0]["name"], "Claire Zhu")
             self.assertEqual(opps[0]["handedness"], "Left")
 
+    def test_06_recency_rank_cleanup_and_per_fencer_scouting_reports(self) -> None:
+        import sqlite3
+        from backend.schemas import OpponentDossierOutput, RematchCueItem
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            # Seed a legacy database with old single-per-opponent opponent_dossiers table and recency_rank prose
+            conn = sqlite3.connect(str(db_path))
+            conn.executescript(
+                """
+                CREATE TABLE opponents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    handedness TEXT NOT NULL DEFAULT 'Right',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE opponent_dossiers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    opponent_id INTEGER NOT NULL UNIQUE REFERENCES opponents(id) ON DELETE CASCADE,
+                    opponent_style_profile TEXT NOT NULL,
+                    evolution_and_adjustments TEXT NOT NULL,
+                    what_has_worked_json TEXT NOT NULL,
+                    traps_to_avoid_json TEXT NOT NULL,
+                    rematch_game_plan_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE bouts (
+                    id TEXT PRIMARY KEY,
+                    job_id TEXT,
+                    fencer_name TEXT NOT NULL,
+                    opponent_id INTEGER NOT NULL,
+                    opponent_name TEXT NOT NULL,
+                    opponent_handedness TEXT NOT NULL,
+                    fencer_side TEXT NOT NULL,
+                    visual_identifier TEXT,
+                    tournament_event TEXT NOT NULL,
+                    final_score TEXT,
+                    bout_date TEXT NOT NULL,
+                    clip_filenames_json TEXT NOT NULL DEFAULT '[]',
+                    bout_summary TEXT NOT NULL,
+                    what_worked_json TEXT NOT NULL,
+                    tactical_mistakes_json TEXT NOT NULL,
+                    execution_errors_json TEXT NOT NULL,
+                    opponent_adjustments_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                INSERT INTO opponents (id, name, handedness, created_at, updated_at)
+                VALUES (1, 'Summer Chen', 'Right', '2026-12-01T00:00:00Z', '2026-12-18T00:00:00Z');
+                INSERT INTO bouts (
+                    id, fencer_name, opponent_id, opponent_name, opponent_handedness, fencer_side,
+                    tournament_event, final_score, bout_date, bout_summary, what_worked_json,
+                    tactical_mistakes_json, execution_errors_json, opponent_adjustments_json,
+                    created_at, updated_at
+                ) VALUES (
+                    'b1', 'Rylie Kim', 1, 'Summer Chen', 'Right', 'Auto',
+                    'Austin SYC', '15-11', '2026-12-18', 'Solid win', '[]', '[]', '[]', '[]',
+                    '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z'
+                );
+                INSERT INTO opponent_dossiers (
+                    opponent_id, opponent_style_profile, evolution_and_adjustments,
+                    what_has_worked_json, traps_to_avoid_json, rematch_game_plan_json, updated_at
+                ) VALUES (
+                    1,
+                    'Aggressive marcher.',
+                    'From her earlier September 27, 2026 Vegas SYC bout (recency_rank 2) to her most recent December 18, 2026 Austin SYC bout (recency_rank 1), she added more parry 4.',
+                    '["Parry 6 riposte (recency_rank 1)"]',
+                    '[]',
+                    '[]',
+                    '2026-12-18T00:00:00Z'
+                );
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            repo = SQLiteFencingRepository(db_path)
+            repo.init_db()
+
+            # Existing dossier should be migrated to Rylie Kim and stripped of recency_rank
+            rylie_card = repo.get_opponent_scouting_card(1, fencer_name="Rylie Kim")
+            assert rylie_card is not None and rylie_card["dossier"] is not None
+            self.assertEqual(rylie_card["opponent"]["fencer_name"], "Rylie Kim")
+            self.assertNotIn("recency_rank", rylie_card["dossier"]["evolution_and_adjustments"])
+            self.assertEqual(
+                rylie_card["dossier"]["evolution_and_adjustments"],
+                "From her earlier September 27, 2026 Vegas SYC bout to her most recent December 18, 2026 Austin SYC bout, she added more parry 4.",
+            )
+            self.assertEqual(rylie_card["dossier"]["what_has_worked"], ["Parry 6 riposte"])
+
+            # Upsert a second scouting report for Natalie Kim against the same opponent
+            repo.upsert_opponent_dossier(
+                1,
+                OpponentDossierOutput(
+                    opponent_style_profile="More defensive against Natalie.",
+                    evolution_and_adjustments="Plays deeper distance against Natalie.",
+                    what_has_worked=["Beat-attack into high line"],
+                    traps_to_avoid=["Collapsing into infighting"],
+                    rematch_game_plan=[
+                        RematchCueItem(
+                            cue_title="Beat-attack in middle",
+                            strip_zone="middle",
+                            execution_detail="Take blade in 4 and finish cleanly.",
+                        )
+                    ],
+                ),
+                fencer_name="Natalie Kim",
+            )
+
+            # list_opponents stays unique (1 opponent), while list_scouting_reports returns 2 (or 1 when filtered)
+            self.assertEqual(len(repo.list_opponents()), 1)
+            self.assertEqual(len(repo.list_scouting_reports()), 2)
+            self.assertEqual(len(repo.list_scouting_reports(fencer_name="Rylie Kim")), 1)
+            self.assertEqual(len(repo.list_scouting_reports(fencer_name="Natalie Kim")), 1)
+            natalie_card = repo.get_opponent_scouting_card(1, fencer_name="Natalie Kim")
+            assert natalie_card is not None and natalie_card["dossier"] is not None
+            self.assertEqual(
+                natalie_card["opponent"]["available_fencers"],
+                ["Natalie Kim", "Rylie Kim"],
+            )
+            self.assertEqual(
+                natalie_card["dossier"]["opponent_style_profile"],
+                "More defensive against Natalie.",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

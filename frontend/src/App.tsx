@@ -28,12 +28,13 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [forbiddenEmail, setForbiddenEmail] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("submit");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
   const [fencers, setFencers] = useState<Fencer[]>([]);
   const [opponents, setOpponents] = useState<OpponentSummary[]>([]);
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
   const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(null);
+  const [selectedOpponentFencer, setSelectedOpponentFencer] = useState<string | null>(null);
 
   const authErrorParam = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -122,8 +123,9 @@ export function App() {
     setActiveTab("library");
   }
 
-  function handleOpenOpponent(opponentId: number) {
+  function handleOpenOpponent(opponentId: number, fencerName?: string) {
     setSelectedOpponentId(opponentId);
+    setSelectedOpponentFencer(fencerName ?? null);
     setActiveTab("dossiers");
   }
 
@@ -144,10 +146,10 @@ export function App() {
   }
 
   const tabs: { id: ActiveTab; label: string; shortLabel: string; icon: typeof PlusCircle }[] = [
-    { id: "submit", label: "Video Upload", shortLabel: "Upload", icon: PlusCircle },
     { id: "library", label: "Bout Library", shortLabel: "Bouts", icon: Film },
     { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
     { id: "dossiers", label: "Scouting Reports", shortLabel: "Scouting", icon: Users },
+    { id: "submit", label: "Video Upload", shortLabel: "Upload", icon: PlusCircle },
   ];
 
   return (
@@ -243,10 +245,15 @@ export function App() {
 
         {activeTab === "dossiers" ? (
           <OpponentDossiersTab
+            fencers={fencers}
             opponents={opponents}
             userEmail={user.email}
             selectedOpponentId={selectedOpponentId}
-            onSelectOpponent={setSelectedOpponentId}
+            selectedOpponentFencer={selectedOpponentFencer}
+            onSelectOpponent={(id, fencerName) => {
+              setSelectedOpponentId(id);
+              setSelectedOpponentFencer(fencerName ?? null);
+            }}
             onOpenBout={handleOpenBout}
             onRefreshOpponents={refreshOpponents}
           />

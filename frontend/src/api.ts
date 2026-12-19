@@ -254,20 +254,46 @@ export async function createOpponent(payload: {
   return data.opponent;
 }
 
-export async function getOpponentScoutingCard(opponentId: number): Promise<OpponentScoutingCard> {
-  return apiFetch<OpponentScoutingCard>(`/api/opponents/${opponentId}`);
+export async function listScoutingReports(
+  fencer?: string,
+  query?: string
+): Promise<OpponentSummary[]> {
+  const params = new URLSearchParams();
+  if (fencer && fencer !== "all") params.set("fencer", fencer);
+  if (query) params.set("q", query);
+  const qs = params.toString();
+  const data = await apiFetch<{ reports: OpponentSummary[] }>(
+    `/api/scouting-reports${qs ? `?${qs}` : ""}`
+  );
+  return data.reports;
 }
 
-export async function resynthesizeOpponentDossier(opponentId: number): Promise<OpponentScoutingCard> {
+export async function getOpponentScoutingCard(
+  opponentId: number,
+  fencer?: string
+): Promise<OpponentScoutingCard> {
+  const qs = fencer && fencer !== "all" ? `?fencer=${encodeURIComponent(fencer)}` : "";
+  return apiFetch<OpponentScoutingCard>(`/api/opponents/${opponentId}${qs}`);
+}
+
+export async function resynthesizeOpponentDossier(
+  opponentId: number,
+  fencer?: string
+): Promise<OpponentScoutingCard> {
+  const qs = fencer && fencer !== "all" ? `?fencer=${encodeURIComponent(fencer)}` : "";
   const data = await apiFetch<{ scouting_card: OpponentScoutingCard }>(
-    `/api/opponents/${opponentId}/resynthesize`,
+    `/api/opponents/${opponentId}/resynthesize${qs}`,
     { method: "POST" }
   );
   return data.scouting_card;
 }
 
-export async function deleteOpponentDossier(opponentId: number): Promise<void> {
-  await apiFetch<{ ok: boolean }>(`/api/opponents/${opponentId}/dossier`, {
+export async function deleteOpponentDossier(
+  opponentId: number,
+  fencer?: string
+): Promise<void> {
+  const qs = fencer && fencer !== "all" ? `?fencer=${encodeURIComponent(fencer)}` : "";
+  await apiFetch<{ ok: boolean }>(`/api/opponents/${opponentId}/dossier${qs}`, {
     method: "DELETE",
   });
 }
@@ -279,9 +305,13 @@ export async function emailBoutReport(boutId: string): Promise<{ ok: boolean; se
   );
 }
 
-export async function emailScoutingReport(opponentId: number): Promise<{ ok: boolean; sent_to: string }> {
+export async function emailScoutingReport(
+  opponentId: number,
+  fencer?: string
+): Promise<{ ok: boolean; sent_to: string }> {
+  const qs = fencer && fencer !== "all" ? `?fencer=${encodeURIComponent(fencer)}` : "";
   return apiFetch<{ ok: boolean; sent_to: string }>(
-    `/api/opponents/${opponentId}/email`,
+    `/api/opponents/${opponentId}/email${qs}`,
     { method: "POST" }
   );
 }

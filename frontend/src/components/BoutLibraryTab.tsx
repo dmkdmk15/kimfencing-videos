@@ -100,7 +100,7 @@ interface BoutLibraryTabProps {
   userEmail: string;
   selectedBoutId: string | null;
   onSelectBout: (boutId: string | null) => void;
-  onOpenOpponent: (opponentId: number) => void;
+  onOpenOpponent: (opponentId: number, fencerName?: string) => void;
   onDataChanged: () => Promise<void>;
 }
 
@@ -396,7 +396,7 @@ export function BoutLibraryTab({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenOpponent(boutDetail.opponent_id)}
+                onClick={() => onOpenOpponent(boutDetail.opponent_id, boutDetail.fencer_name)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <UserCheck className="w-4 h-4 text-sky-700" />
@@ -640,7 +640,10 @@ export function BoutLibraryTab({
                       {boutDetail.fencer_name} vs. {boutDetail.opponent_name}
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      {boutDetail.fencer_name} on {boutDetail.fencer_side} · Opponent {boutDetail.opponent_handedness}-handed
+                      {boutDetail.fencer_side === "Left" || boutDetail.fencer_side === "Right"
+                        ? `${boutDetail.fencer_name} on ${boutDetail.fencer_side} · `
+                        : ""}
+                      Opponent {boutDetail.opponent_handedness}-handed
                     </p>
                   </div>
 

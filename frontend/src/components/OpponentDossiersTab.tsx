@@ -9,14 +9,26 @@ import {
   Target,
   Trash2,
 } from "lucide-react";
-import { deleteOpponentDossier, emailScoutingReport, getOpponentScoutingCard } from "../api";
-import { formatEnumLabel, type OpponentScoutingCard, type OpponentSummary } from "../types";
+import {
+  deleteOpponentDossier,
+  emailScoutingReport,
+  getOpponentScoutingCard,
+  listScoutingReports,
+} from "../api";
+import {
+  formatEnumLabel,
+  type Fencer,
+  type OpponentScoutingCard,
+  type OpponentSummary,
+} from "../types";
 
 interface OpponentDossiersTabProps {
+  fencers: Fencer[];
   opponents: OpponentSummary[];
   userEmail: string;
   selectedOpponentId: number | null;
-  onSelectOpponent: (opponentId: number | null) => void;
+  selectedOpponentFencer: string | null;
+  onSelectOpponent: (opponentId: number | null, fencerName?: string | null) => void;
   onOpenBout: (boutId: string) => void;
   onRefreshOpponents: () => Promise<void>;
 }
@@ -45,7 +57,9 @@ function getH2hPillClass(recordLabel: string): string {
 function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
   const { opponent, dossier, top_tendencies, bouts } = card;
   const lines: string[] = [
-    `SCOUTING REPORT: ${opponent.name} (${opponent.handedness}-Handed Foil)`,
+    `SCOUTING REPORT: ${opponent.name} (${opponent.handedness}-Handed Foil)${
+      opponent.fencer_name ? ` — For ${opponent.fencer_name}` : ""
+    }`,
     `H2H Record: ${opponent.record_label} across ${opponent.bouts_count} bout(s)`,
     "",
   ];
@@ -86,23 +100,47 @@ function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
 }
 
 export function OpponentDossiersTab({
+  fencers,
   opponents,
   selectedOpponentId,
+  selectedOpponentFencer,
   onSelectOpponent,
   onOpenBout,
   onRefreshOpponents,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [fencerFilter, setFencerFilter] = useState<string>("");
   const [handednessFilter, setHandednessFilter] = useState<"" | "Right" | "Left">("");
+  const [reports, setReports] = useState<OpponentSummary[]>([]);
+  const [loadingReports, setLoadingReports] = useState(true);
   const [card, setCard] = useState<OpponentScoutingCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [deletingOpponentId, setDeletingOpponentId] = useState<number | null>(null);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+    id: number;
+    name: string;
+    fencerName?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingReports(true);
+    listScoutingReports(fencerFilter || undefined)
+      .then((rows) => {
+        if (active) setReports(rows);
+      })
+      .finally(() => {
+        if (active) setLoadingReports(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fencerFilter, opponents]);
 
   const filteredOpponents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return opponents
+    return reports
       .filter((opp) => {
         if (!opp.dossier_updated_at) return false;
         if (handednessFilter && opp.handedness !== handednessFilter) return false;
@@ -119,9 +157,11 @@ export function OpponentDossiersTab({
         const pb = parseOpponentName(b.name);
         const lastCmp = pa.last.localeCompare(pb.last, undefined, { sensitivity: "base" });
         if (lastCmp !== 0) return lastCmp;
-        return pa.firstMiddle.localeCompare(pb.firstMiddle, undefined, { sensitivity: "base" });
+        const firstCmp = pa.firstMiddle.localeCompare(pb.firstMiddle, undefined, { sensitivity: "base" });
+        if (firstCmp !== 0) return firstCmp;
+        return (a.fencer_name || "").localeCompare(b.fencer_name || "", undefined, { sensitivity: "base" });
       });
-  }, [opponents, searchQuery, handednessFilter]);
+  }, [reports, searchQuery, handednessFilter]);
 
   useEffect(() => {
     if (!selectedOpponentId) {
@@ -131,7 +171,7 @@ export function OpponentDossiersTab({
     let active = true;
     setLoadingCard(true);
     setCopied(false);
-    getOpponentScoutingCard(selectedOpponentId)
+    getOpponentScoutingCard(selectedOpponentId, selectedOpponentFencer || undefined)
       .then((res) => {
         if (active) setCard(res);
       })
@@ -141,7 +181,7 @@ export function OpponentDossiersTab({
     return () => {
       active = false;
     };
-  }, [selectedOpponentId]);
+  }, [selectedOpponentId, selectedOpponentFencer]);
 
   async function handleCopyCard() {
     if (!card) return;
@@ -165,17 +205,20 @@ export function OpponentDossiersTab({
 
   async function confirmDeleteScoutingReport() {
     if (!confirmDeleteTarget) return;
-    const { id } = confirmDeleteTarget;
+    const { id, fencerName } = confirmDeleteTarget;
+    const key = `${id}-${fencerName || "all"}`;
     setConfirmDeleteTarget(null);
-    setDeletingOpponentId(id);
+    setDeletingKey(key);
     try {
-      await deleteOpponentDossier(id);
-      if (selectedOpponentId === id) {
-        onSelectOpponent(null);
+      await deleteOpponentDossier(id, fencerName);
+      if (selectedOpponentId === id && (!fencerName || selectedOpponentFencer === fencerName)) {
+        onSelectOpponent(null, null);
       }
       await onRefreshOpponents();
+      const updated = await listScoutingReports(fencerFilter || undefined);
+      setReports(updated);
     } finally {
-      setDeletingOpponentId(null);
+      setDeletingKey(null);
     }
   }
 
@@ -192,8 +235,14 @@ export function OpponentDossiersTab({
           <h3 className="text-base font-bold text-slate-900">Delete Scouting Report?</h3>
           <p className="text-sm text-slate-600">
             Are you sure you want to delete the scouting report for{" "}
-            <span className="font-semibold text-slate-900">{confirmDeleteTarget.name}</span>?
-            Underlying bout reports will remain in your Bout Library.
+            <span className="font-semibold text-slate-900">{confirmDeleteTarget.name}</span>
+            {confirmDeleteTarget.fencerName ? (
+              <>
+                {" "}
+                (for <span className="font-semibold text-slate-900">{confirmDeleteTarget.fencerName}</span>)
+              </>
+            ) : null}
+            ? Underlying bout reports will remain in your Bout Library.
           </p>
         </div>
         <div className="flex items-center justify-end gap-2">
@@ -226,7 +275,7 @@ export function OpponentDossiersTab({
     setEmailStatus(null);
     setEmailError(null);
     try {
-      const res = await emailScoutingReport(card.opponent.id);
+      const res = await emailScoutingReport(card.opponent.id, card.opponent.fencer_name || undefined);
       setEmailStatus(`HTML Scouting Report emailed to ${res.sent_to}!`);
       window.setTimeout(() => setEmailStatus(null), 5000);
     } catch (err) {
@@ -242,7 +291,7 @@ export function OpponentDossiersTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => onSelectOpponent(null)}
+            onClick={() => onSelectOpponent(null, null)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             <ArrowLeft className="w-4 h-4" /> Opponent Directory
@@ -273,11 +322,12 @@ export function OpponentDossiersTab({
               </button>
               <button
                 type="button"
-                disabled={deletingOpponentId === card.opponent.id}
+                disabled={deletingKey === `${card.opponent.id}-${card.opponent.fencer_name || "all"}`}
                 onClick={() =>
                   setConfirmDeleteTarget({
                     id: card.opponent.id,
                     name: card.opponent.name,
+                    fencerName: card.opponent.fencer_name || undefined,
                   })
                 }
                 title="Delete scouting report"
@@ -312,10 +362,15 @@ export function OpponentDossiersTab({
             <header className="border-b border-slate-200 pb-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider bg-slate-900 text-white px-2 py-0.5 rounded">
                       {card.opponent.handedness}-Handed Foil
                     </span>
+                    {card.opponent.fencer_name ? (
+                      <span className="text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded">
+                        For {card.opponent.fencer_name}
+                      </span>
+                    ) : null}
                     <span className="font-mono text-xs font-semibold text-slate-600">
                       {card.opponent.bouts_count} bout(s) logged
                     </span>
@@ -323,6 +378,28 @@ export function OpponentDossiersTab({
                   <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 mt-1.5">
                     {card.opponent.name}
                   </h2>
+                  {card.opponent.available_fencers && card.opponent.available_fencers.length > 1 ? (
+                    <div className="mt-2 inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                      {card.opponent.available_fencers.map((fname) => {
+                        const active =
+                          (card.opponent.fencer_name || "").toLowerCase() === fname.toLowerCase();
+                        return (
+                          <button
+                            key={fname}
+                            type="button"
+                            onClick={() => onSelectOpponent(card.opponent.id, fname)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                              active
+                                ? "bg-white text-slate-900 shadow-sm"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            {fname}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="text-right">
@@ -494,6 +571,19 @@ export function OpponentDossiersTab({
               className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
             />
           </div>
+          <select
+            aria-label="Filter by fencer"
+            value={fencerFilter}
+            onChange={(e) => setFencerFilter(e.target.value)}
+            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 shrink-0"
+          >
+            <option value="">All Fencers</option>
+            {fencers.map((f) => (
+              <option key={f.id} value={f.name}>
+                {f.name}
+              </option>
+            ))}
+          </select>
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
             {(
               [
@@ -522,68 +612,86 @@ export function OpponentDossiersTab({
         </div>
       </section>
 
-      {filteredOpponents.length === 0 ? (
+      {loadingReports ? (
+        <div className="bg-white border border-strip-hairline rounded-2xl p-10 flex items-center justify-center text-sm text-slate-500 gap-2">
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading scouting reports...
+        </div>
+      ) : filteredOpponents.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">
-          No scouting reports logged yet matching your search.
+          No scouting reports logged yet matching your filters.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredOpponents.map((opp) => (
-            <div
-              key={opp.id}
-              onClick={() => onSelectOpponent(opp.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelectOpponent(opp.id);
-                }
-              }}
-              className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-2.5 cursor-pointer flex flex-col justify-between"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">
-                      {parseOpponentName(opp.name).display}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      {opp.handedness}-Handed · {opp.bouts_count} bout(s)
-                      {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}
-                    </p>
+          {filteredOpponents.map((opp) => {
+            const cardKey = `${opp.id}-${opp.fencer_name || "all"}`;
+            return (
+              <div
+                key={cardKey}
+                onClick={() => onSelectOpponent(opp.id, opp.fencer_name || null)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectOpponent(opp.id, opp.fencer_name || null);
+                  }
+                }}
+                className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-2.5 cursor-pointer flex flex-col justify-between"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-base font-bold text-slate-900">
+                          {parseOpponentName(opp.name).display}
+                        </h3>
+                        {opp.fencer_name ? (
+                          <span className="text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-1.5 py-0.5 rounded">
+                            {opp.fencer_name}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {opp.handedness}-Handed · {opp.bouts_count} bout(s)
+                        {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono text-sm font-bold px-2.5 py-1 rounded-lg shrink-0 ${getH2hPillClass(
+                        opp.record_label
+                      )}`}
+                    >
+                      H2H {opp.record_label}
+                    </span>
                   </div>
-                  <span
-                    className={`font-mono text-sm font-bold px-2.5 py-1 rounded-lg shrink-0 ${getH2hPillClass(
-                      opp.record_label
-                    )}`}
-                  >
-                    H2H {opp.record_label}
-                  </span>
+                  {opp.style_preview ? (
+                    <p className="text-sm text-slate-600 line-clamp-2">{opp.style_preview}</p>
+                  ) : (
+                    <p className="text-xs text-slate-400 italic">Scouting report pending first bout analysis.</p>
+                  )}
                 </div>
-                {opp.style_preview ? (
-                  <p className="text-sm text-slate-600 line-clamp-2">{opp.style_preview}</p>
-                ) : (
-                  <p className="text-xs text-slate-400 italic">Scouting report pending first bout analysis.</p>
-                )}
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    disabled={deletingKey === cardKey}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmDeleteTarget({
+                        id: opp.id,
+                        name: opp.name,
+                        fencerName: opp.fencer_name || undefined,
+                      });
+                    }}
+                    title="Delete scouting report"
+                    aria-label="Delete scouting report"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  disabled={deletingOpponentId === opp.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirmDeleteTarget({ id: opp.id, name: opp.name });
-                  }}
-                  title="Delete scouting report"
-                  aria-label="Delete scouting report"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {deleteConfirmModal}

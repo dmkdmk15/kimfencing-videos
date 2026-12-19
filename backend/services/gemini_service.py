@@ -74,18 +74,49 @@ def _call_with_transient_retry(
     raise RuntimeError(f"Exhausted retries for {label}.")
 
 
+FOIL_TERMINOLOGY_RULE = (
+    "FOIL COACHING TERMINOLOGY: Write like an experienced foil coach—use precise, standard fencing terminology "
+    "instead of vague descriptive phrases (e.g., use 'parry 4', 'parry 6', 'circle 6 (counter-sixte)', 'parry 1', "
+    "'parry 7', 'parry 8', or 'compound parry 4-6' rather than generic phrases like 'chest-high parry'). "
+    "Use authentic foil vocabulary wherever clearly observable: "
+    "(1) Parries & defense: parry 4 (quarte), parry 6 (sixte), circle 6 (counter-sixte), parry 7 (septime), "
+    "parry 8 (octave), parry 1 (prime), compound parry, direct riposte, compound riposte, counter-riposte, "
+    "distance pull (pull short), closing the line; "
+    "(2) Offense & bladework: straight lunge, advance-lunge, flèche, beat-attack, prise de fer / bind, "
+    "feint-disengage, one-two, doublé, coupé, flick (shoulder/flank/back), march with absence of blade, "
+    "broken-time finish, compound attack; "
+    "(3) Second-intention & follow-ups: reprise, remise, redoublement, attack-in-preparation (AiP), "
+    "stop-hit / counterattack with evasion or closing the line, point-in-line. "
+    "ACCURACY GUARDRAIL: Only name a specific parry number (1/4/6/circle 6/7/8) or blade action when the hand "
+    "position and blade line are clearly visible; if obscured by camera angle or speed, use the most accurate "
+    "visible level (e.g., 'inside-line parry', 'outside-line parry', 'low-line parry') rather than guessing a "
+    "wrong parry number."
+)
+
+
 DOSSIER_SYSTEM_PROMPT = (
-    "You are an expert foil fencing coach maintaining a living opponent scouting dossier. "
-    "Given the opponent's previous scouting dossier (if any), their chronological bout history, "
+    "You are an expert foil fencing coach maintaining a living opponent scouting report. "
+    "Given the opponent's previous scouting report (if any), their chronological bout history, "
     "and the newly analyzed bout JSON, synthesize an updated, concise, phone-readable 1-page scouting report "
     "that tracks how the opponent has evolved, what has consistently worked against them, recurring traps to avoid, "
     "and 3-5 concrete rematch cues. "
+    "FENCER-SPECIFIC TAILORING & SHARED-OPPONENT TRENDS: Each scouting report is tailored for a specific primary "
+    "fencer (target_fencer_name), because opponents often adapt their tactics differently against different fencers. "
+    "Prioritize target_fencer_name's own bouts for matchup-specific adjustments, H2H context, and rematch cues. "
+    "If other_family_fencer_bouts are also provided for the same opponent, incorporate any consistent, "
+    "fencer-independent opponent habits, favorite preparations, or defensive defaults observed in those bouts "
+    "(briefly noting when an insight comes from another fencer's bout if helpful). "
     "CRITICAL RECENCY & TREND RULES: When synthesizing across multiple bouts, always weight more recent bouts "
     "more heavily than older bouts—your opponent_style_profile, traps_to_avoid, and rematch_game_plan must reflect "
     "how this opponent fences RIGHT NOW, not outdated habits from earlier bouts. In evolution_and_adjustments, "
     "explicitly flag any emerging trends, tactical shifts, or changes in approach/behavior between earlier and more "
     "recent bouts (e.g., new actions they added, adjustments after prior losses, shifts in tempo/distance/preparation, "
-    "or old habits that have faded vs. intensified), citing bout dates or tournaments."
+    "or old habits that have faded vs. intensified), citing bout dates or tournaments naturally. "
+    "NATURAL COACHING PROSE ONLY: NEVER mention internal JSON field names, schema keys, or metadata labels "
+    "(such as recency_rank, habit_tag, strip_zone, error_type, needs_verification, target_fencer_name, "
+    "other_family_fencer_bouts, or any snake_case identifiers) in the report text—write strictly in clean, natural "
+    "coaching language. "
+    + FOIL_TERMINOLOGY_RULE
 )
 
 
@@ -126,7 +157,8 @@ class GeminiFencingService:
         metadata: dict[str, Any],
     ) -> str:
         fencer_name = metadata["fencer_name"]
-        side = metadata.get("fencer_side", "Left")
+        side = (metadata.get("fencer_side") or "Auto").strip()
+        is_auto_side = side.lower() == "auto" or not side
         visual_id = (metadata.get("visual_identifier") or "").strip() or (
             "name typically printed on the back of their lamé; camera is often positioned behind our fencer"
         )
@@ -145,23 +177,47 @@ class GeminiFencingService:
             if progression
             else ""
         )
+        side_context = (
+            f"({visual_id}; starting side not pre-specified — auto-identify from video)"
+            if is_auto_side
+            else f"(user-indicated starting side: {side}, {visual_id})"
+        )
+        fencer_id_rule = (
+            f"FENCER IDENTIFICATION (AUTO-DETECT SILENTLY): Determine which fencer is {fencer_name} automatically using "
+            f"(1) the last name printed on the back of the lamé, (2) camera perspective (family videos are typically "
+            f"filmed from behind {fencer_name}), (3) handedness (compare {fencer_name}'s handedness against "
+            f"{opponent_name}'s {opp_hand}-handedness), and (4) the scoring box lights / provided final score and "
+            f"score progression. Do NOT mention or explain how you identified {fencer_name} (no boilerplate like "
+            f"'confirmed on the Right side with KIM on her lamé' or 'matching the camera angle') in bout_summary—keep "
+            f"bout_summary 100% focused on fencing tactics and execution. ONLY mention fencer identification if you are "
+            f"genuinely unsure which fencer is {fencer_name} after checking all cues, in which case briefly ask the user "
+            f"to confirm at the start of bout_summary and set needs_verification: true on ambiguous touches. "
+            if is_auto_side
+            else (
+                f"FENCER IDENTIFICATION (SOFT SIDE HINT — SILENT): Treat the user-entered starting side ({side}) as a SOFT signal, "
+                f"not a hard rule—users occasionally mis-enter Left vs. Right. Cross-check stronger visual and contextual "
+                f"signals silently: (1) last name on the lamé, (2) camera perspective (typically behind {fencer_name}), "
+                f"(3) handedness, and (4) scoring box / provided scores. If visual evidence clearly contradicts the entered "
+                f"side, follow the visual evidence silently without writing identification boilerplate in bout_summary—only "
+                f"mention side identification if you are genuinely unsure which fencer is {fencer_name}. "
+            )
+        )
         return (
             f"You are an expert foil fencing tactical analyst. Analyze both the visual action AND the audio track "
-            f"of the uploaded bout video(s) for {fencer_name} (user-indicated starting side: {side}, {visual_id}) against "
+            f"of the uploaded bout video(s) for {fencer_name} {side_context} against "
             f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
             f"{progression_instruction}"
-            f"TOUCH DETECTION (START-LINE RESET SIGNAL): In foil fencing, off-target (white light) and simultaneous/no-touch "
-            f"halts restart right where the fencers stopped on the strip—whereas fencers walking back and lining up at the "
-            f"two en-garde start lines after a halt is a STRONG visual signal that a valid scoring point was just awarded "
-            f"(aside from the opening en-garde of a period). Use these start-line resets to anchor every scoring touch, and "
-            f"pair them chronologically with the provided score progression to determine exactly who earned each point. "
-            f"FENCER IDENTIFICATION (SOFT SIDE HINT): Treat the user-entered starting side ({side}) as a SOFT signal, "
-            f"not a hard rule—users occasionally mis-enter Left vs. Right. Always cross-check stronger visual and contextual "
-            f"signals first: (1) the last name printed on the back of the lamé, (2) camera perspective (family videos are "
-            f"typically filmed from behind {fencer_name}), (3) handedness (e.g., if one fencer is right-handed and the other "
-            f"is left-handed), and (4) the scoring box / provided final and period scores. If the visual evidence clearly "
-            f"contradicts the user-entered side, trust the visual evidence to track {fencer_name} accurately and briefly note "
-            f"the side correction in bout_summary. "
+            f"TOUCH DETECTION & ATTRIBUTION (SYNTHESIZE ALL CLUES): Do NOT rely on the scoring box lights alone. "
+            f"Combine every available visual and audio clue to confirm whether a valid point was awarded and to whom: "
+            f"(1) scoring box lights (colored on-target vs. white off-target), "
+            f"(2) referee arm motions—specifically which side the referee raises their arm toward at the END of their "
+            f"hand-signal phrase to award the touch (vs. hands crossing/neutral for simultaneous or off-target), "
+            f"(3) audio narration—referee verbal calls/score announcements, parent or coach score callouts, and scoring-box buzzers, "
+            f"(4) en-garde start-line resets—in foil, off-target and simultaneous halts restart in place on the strip, whereas "
+            f"fencers walking back and lining up at the two en-garde start lines is a STRONG signal a point was awarded "
+            f"(aside from the opening en-garde of a period), and "
+            f"(5) the provided final/period scores and score progression. "
+            f"{fencer_id_rule}"
             f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
             f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry)—"
@@ -173,7 +229,10 @@ class GeminiFencingService:
             f"from that overtime period with period: 4, and explicitly evaluate what worked or broke down under sudden-death priority pressure "
             f"(tempo control, distance management, nerves, protecting vs. forcing initiative) in bout_summary, what_worked, tactical_mistakes, "
             f"execution_errors, and for_next_time. "
-            f"Flag any touch where the scoring box light, fast blade contact, or referee call was obscured or disputed (and not already resolved by a provided score progression) by setting needs_verification: true."
+            f"MINIMIZE VERIFICATION FLAGS: Actively use all five contextual clues above to resolve who scored each touch so "
+            f"needs_verification: true is kept to a minimum. Only set needs_verification: true as a last resort when multiple "
+            f"clues are obscured/missing or directly contradict each other and you still cannot determine the scorer or action. "
+            f"{FOIL_TERMINOLOGY_RULE}"
         )
 
     def analyze_bout_videos(
@@ -246,7 +305,7 @@ class GeminiFencingService:
                         f"Weapon & Ruleset: Youth Women's Foil under USA Fencing right-of-way rules.\n"
                         f"Tournament / Round: {metadata.get('tournament_event', 'Tournament Bout')}\n"
                         f"Bout Date: {metadata.get('bout_date', '')}\n"
-                        f"Fencer Side at Start: {metadata.get('fencer_side', 'Left')} | "
+                        f"Fencer Side at Start: {metadata.get('fencer_side') or 'Auto'} | "
                         f"Visual Identifier: {metadata.get('visual_identifier') or 'N/A'}\n"
                         f"Opponent: {metadata.get('opponent_name')} ({metadata.get('opponent_handedness', 'Right')}-handed)\n"
                         f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}\n"
@@ -305,6 +364,8 @@ class GeminiFencingService:
         latest_bout: dict[str, Any],
         all_bouts_summary: list[dict[str, Any]],
         top_tendencies: list[dict[str, Any]],
+        target_fencer_name: Optional[str] = None,
+        other_fencer_bouts_summary: Optional[list[dict[str, Any]]] = None,
         on_status: Optional[Callable[[str], None]] = None,
     ) -> OpponentDossierOutput:
         client = self._get_client()
@@ -322,7 +383,11 @@ class GeminiFencingService:
             else None
         )
 
-        prompt_payload = {
+        fencer_label = (target_fencer_name or latest_bout.get("fencer_name") or "").strip()
+        other_bouts = other_fencer_bouts_summary or []
+
+        prompt_payload: dict[str, Any] = {
+            "target_fencer_name": fencer_label or "All",
             "opponent_profile": {
                 "name": opponent["name"],
                 "handedness": opponent["handedness"],
@@ -330,10 +395,9 @@ class GeminiFencingService:
                 "bouts_logged": opponent.get("bouts_count", len(all_bouts_summary)),
                 "recurring_tendency_tags": top_tendencies,
             },
-            "previous_scouting_dossier": previous_dossier_payload,
+            "previous_scouting_report": previous_dossier_payload,
             "bouts_history_chronological": [
                 {
-                    "recency_rank": len(all_bouts_summary) - idx,  # 1 = most recent bout
                     "bout_date": b["bout_date"],
                     "fencer_name": b["fencer_name"],
                     "tournament_event": b["tournament_event"],
@@ -343,7 +407,7 @@ class GeminiFencingService:
                     "outcome": b.get("outcome"),
                     "bout_summary": b.get("bout_summary", ""),
                 }
-                for idx, b in enumerate(reversed(all_bouts_summary))
+                for b in reversed(all_bouts_summary)
             ],
             "latest_bout_full_analysis": {
                 "bout_date": latest_bout["bout_date"],
@@ -374,12 +438,25 @@ class GeminiFencingService:
                 ],
             },
         }
+        if other_bouts:
+            prompt_payload["other_family_fencer_bouts"] = [
+                {
+                    "bout_date": b["bout_date"],
+                    "fencer_name": b["fencer_name"],
+                    "tournament_event": b["tournament_event"],
+                    "final_score": b["final_score"],
+                    "outcome": b.get("outcome"),
+                    "bout_summary": b.get("bout_summary", ""),
+                }
+                for b in reversed(other_bouts)
+            ]
 
         prompt_text = (
-            "Synthesize an updated 1-page living opponent scouting report from the JSON below. "
-            "Weight more recent bouts (lower recency_rank, especially latest_bout_full_analysis) more heavily "
-            "when describing current style and rematch cues, and explicitly call out any behavioral trends, "
-            "adaptations, or changes in approach across bouts over time.\n\n"
+            f"Synthesize an updated 1-page living opponent scouting report"
+            f"{f' tailored for {fencer_label}' if fencer_label else ''} from the JSON below. "
+            "Weight the most recent bouts (especially the latest bout) more heavily when describing current style "
+            "and rematch cues, and explicitly call out behavioral trends, adaptations, or changes in approach across "
+            "bouts over time. Write in natural coaching prose without referencing any JSON keys or internal field names.\n\n"
             + json.dumps(prompt_payload, indent=2)
         )
 
@@ -462,7 +539,8 @@ class GeminiFencingService:
             f"the touch-by-touch log for {bout['fencer_name']} vs. {bout['opponent_name']}. "
             f"Re-synthesize an accurate, concise Bout Report (bout_summary, 3-5 for_next_time cues in "
             f"'Actionable Cue: specific detail' format, what_worked, tactical_mistakes, execution_errors, "
-            f"and opponent_adjustments) grounded strictly in the corrected touch log below."
+            f"and opponent_adjustments) grounded strictly in the corrected touch log below. "
+            f"{FOIL_TERMINOLOGY_RULE}"
         )
         interaction = _call_with_transient_retry(
             lambda: client.interactions.create(

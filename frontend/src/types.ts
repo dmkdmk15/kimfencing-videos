@@ -113,6 +113,7 @@ export interface OpponentSummary {
   name: string;
   handedness: "Right" | "Left";
   has_dossier: boolean;
+  fencer_name?: string;
   style_preview: string;
   dossier_updated_at: string | null;
   bouts_count: number;
@@ -128,7 +129,7 @@ export interface BoutMetadataPayload {
   fencer_name: string;
   opponent_name: string;
   opponent_handedness: "Right" | "Left";
-  fencer_side: "Left" | "Right";
+  fencer_side: "Auto" | "Left" | "Right";
   visual_identifier: string;
   tournament_event: string;
   final_score: string;
@@ -303,6 +304,8 @@ export interface OpponentScoutingCard {
     id: number;
     name: string;
     handedness: "Right" | "Left";
+    fencer_name?: string;
+    available_fencers?: string[];
     bouts_count: number;
     wins: number;
     losses: number;
@@ -313,6 +316,7 @@ export interface OpponentScoutingCard {
   };
   dossier: {
     opponent_id: number;
+    fencer_name?: string;
     opponent_style_profile: string;
     evolution_and_adjustments: string;
     what_has_worked: string[];

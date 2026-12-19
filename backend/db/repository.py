@@ -24,7 +24,7 @@ DEFAULT_FENCER_SEEDS = [
         "club": "Maximum Fencing Club",
         "age_categories": "Y12 / Y14 Women's Foil",
         "focus_areas": (
-            "Maintaining compact chest-height parry-ripostes on defense (avoiding high panic parries), "
+            "Maintaining compact parry 4, parry 6, and circle-6 ripostes on defense (avoiding high panic parries), "
             "disrupting withdrawn-arm marches in the middle third (false counterattacks / Attack-in-Preparation), "
             "breaking predictable single-tempo off-the-line rushes, and accelerating finishes from full lunge "
             "distance rather than collapsing into infighting at the opponent's back line."
@@ -42,6 +42,28 @@ DEFAULT_FENCER_SEEDS = [
 ]
 
 SCORE_PAIR_RE = re.compile(r"(\d+)\s*[-–:]\s*(\d+)")
+RECENCY_RANK_PAREN_RE = re.compile(r"\s*\(\s*recency_rank\s*[:=]?\s*\d+\s*\)", re.IGNORECASE)
+RECENCY_RANK_INLINE_RE = re.compile(r"\brecency_rank\s*[:=]?\s*\d+\b", re.IGNORECASE)
+
+
+def sanitize_dossier_text(text: str) -> str:
+    if not text or "recency_rank" not in text.lower():
+        return text
+    cleaned = RECENCY_RANK_PAREN_RE.sub("", text)
+    cleaned = RECENCY_RANK_INLINE_RE.sub("", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def _sanitize_json_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return sanitize_dossier_text(value)
+    if isinstance(value, list):
+        return [_sanitize_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _sanitize_json_value(v) for k, v in value.items()}
+    return value
 
 
 def utcnow_iso() -> str:
@@ -122,6 +144,9 @@ class FencingRepositoryProtocol(Protocol):
     ) -> dict[str, Any]: ...
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
     def list_opponents(self, query: str = "") -> list[dict[str, Any]]: ...
+    def list_scouting_reports(
+        self, query: str = "", fencer_name: Optional[str] = None
+    ) -> list[dict[str, Any]]: ...
     def create_picker_session(
         self,
         *,
@@ -190,11 +215,21 @@ class FencingRepositoryProtocol(Protocol):
         timeframe: str = "all",
         opponent_handedness: Optional[str] = None,
     ) -> dict[str, Any]: ...
-    def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
-    def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]: ...
-    def delete_opponent_dossier(self, opponent_id: int) -> bool: ...
-    def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
-    def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]: ...
+    def get_opponent_dossier_row(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> Optional[dict[str, Any]]: ...
+    def upsert_opponent_dossier(
+        self, opponent_id: int, dossier: OpponentDossierOutput, fencer_name: str = ""
+    ) -> dict[str, Any]: ...
+    def delete_opponent_dossier(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> bool: ...
+    def get_opponent_scouting_card(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> Optional[dict[str, Any]]: ...
+    def list_bouts_for_opponent(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> list[dict[str, Any]]: ...
 
 
 class SQLiteFencingRepository:
@@ -267,13 +302,15 @@ class SQLiteFencingRepository:
 
                 CREATE TABLE IF NOT EXISTS opponent_dossiers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    opponent_id INTEGER NOT NULL UNIQUE REFERENCES opponents(id) ON DELETE CASCADE,
+                    opponent_id INTEGER NOT NULL REFERENCES opponents(id) ON DELETE CASCADE,
+                    fencer_name TEXT NOT NULL DEFAULT '',
                     opponent_style_profile TEXT NOT NULL,
                     evolution_and_adjustments TEXT NOT NULL,
                     what_has_worked_json TEXT NOT NULL,
                     traps_to_avoid_json TEXT NOT NULL,
                     rematch_game_plan_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(opponent_id, fencer_name)
                 );
 
                 CREATE TABLE IF NOT EXISTS picker_sessions (
@@ -364,6 +401,93 @@ class SQLiteFencingRepository:
                 conn.execute(
                     "ALTER TABLE bouts ADD COLUMN for_next_time_json TEXT NOT NULL DEFAULT '[]'"
                 )
+
+            # Migrate legacy single-per-opponent opponent_dossiers table to composite (opponent_id, fencer_name)
+            dossier_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(opponent_dossiers)").fetchall()
+            }
+            if "fencer_name" not in dossier_cols:
+                conn.executescript(
+                    """
+                    CREATE TABLE opponent_dossiers_v2 (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        opponent_id INTEGER NOT NULL REFERENCES opponents(id) ON DELETE CASCADE,
+                        fencer_name TEXT NOT NULL DEFAULT '',
+                        opponent_style_profile TEXT NOT NULL,
+                        evolution_and_adjustments TEXT NOT NULL,
+                        what_has_worked_json TEXT NOT NULL,
+                        traps_to_avoid_json TEXT NOT NULL,
+                        rematch_game_plan_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        UNIQUE(opponent_id, fencer_name)
+                    );
+                    INSERT INTO opponent_dossiers_v2 (
+                        id, opponent_id, fencer_name, opponent_style_profile,
+                        evolution_and_adjustments, what_has_worked_json,
+                        traps_to_avoid_json, rematch_game_plan_json, updated_at
+                    )
+                    SELECT
+                        d.id,
+                        d.opponent_id,
+                        COALESCE(
+                            (
+                                SELECT b.fencer_name
+                                FROM bouts b
+                                WHERE b.opponent_id = d.opponent_id
+                                ORDER BY b.bout_date DESC, b.created_at DESC
+                                LIMIT 1
+                            ),
+                            ''
+                        ),
+                        d.opponent_style_profile,
+                        d.evolution_and_adjustments,
+                        d.what_has_worked_json,
+                        d.traps_to_avoid_json,
+                        d.rematch_game_plan_json,
+                        d.updated_at
+                    FROM opponent_dossiers d;
+                    DROP TABLE opponent_dossiers;
+                    ALTER TABLE opponent_dossiers_v2 RENAME TO opponent_dossiers;
+                    """
+                )
+
+            # Strip any legacy internal recency_rank references from existing scouting reports
+            dossier_rows = conn.execute(
+                """
+                SELECT id, opponent_style_profile, evolution_and_adjustments,
+                       what_has_worked_json, traps_to_avoid_json, rematch_game_plan_json
+                FROM opponent_dossiers
+                """
+            ).fetchall()
+            for row in dossier_rows:
+                raw_values = [
+                    row["opponent_style_profile"] or "",
+                    row["evolution_and_adjustments"] or "",
+                    row["what_has_worked_json"] or "[]",
+                    row["traps_to_avoid_json"] or "[]",
+                    row["rematch_game_plan_json"] or "[]",
+                ]
+                if not any("recency_rank" in val.lower() for val in raw_values):
+                    continue
+                clean_profile = sanitize_dossier_text(raw_values[0])
+                clean_evolution = sanitize_dossier_text(raw_values[1])
+                clean_worked = json.dumps(_sanitize_json_value(json.loads(raw_values[2])))
+                clean_traps = json.dumps(_sanitize_json_value(json.loads(raw_values[3])))
+                clean_plan = json.dumps(_sanitize_json_value(json.loads(raw_values[4])))
+                conn.execute(
+                    """
+                    UPDATE opponent_dossiers
+                    SET opponent_style_profile = ?,
+                        evolution_and_adjustments = ?,
+                        what_has_worked_json = ?,
+                        traps_to_avoid_json = ?,
+                        rematch_game_plan_json = ?
+                    WHERE id = ?
+                    """,
+                    (clean_profile, clean_evolution, clean_worked, clean_traps, clean_plan, row["id"]),
+                )
+
             now = utcnow_iso()
             for seed in DEFAULT_FENCER_SEEDS:
                 conn.execute(
@@ -556,20 +680,38 @@ class SQLiteFencingRepository:
             row = conn.execute("SELECT * FROM opponents WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)
 
-    def _compute_h2h_for_opponent(self, conn: sqlite3.Connection, opponent_id: int) -> dict[str, Any]:
-        bouts = conn.execute(
-            """
-            SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
-                   SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
-                   SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
-            FROM bouts b
-            LEFT JOIN touches t ON t.bout_id = b.id
-            WHERE b.opponent_id = ?
-            GROUP BY b.id
-            ORDER BY b.bout_date DESC, b.created_at DESC
-            """,
-            (opponent_id,),
-        ).fetchall()
+    def _compute_h2h_for_opponent(
+        self, conn: sqlite3.Connection, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> dict[str, Any]:
+        cleaned_fencer = (fencer_name or "").strip()
+        if cleaned_fencer and cleaned_fencer.lower() != "all":
+            bouts = conn.execute(
+                """
+                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                GROUP BY b.id
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                (opponent_id, cleaned_fencer),
+            ).fetchall()
+        else:
+            bouts = conn.execute(
+                """
+                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                WHERE b.opponent_id = ?
+                GROUP BY b.id
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                (opponent_id,),
+            ).fetchall()
         wins = 0
         losses = 0
         draws = 0
@@ -598,9 +740,11 @@ class SQLiteFencingRepository:
             if cleaned:
                 rows = conn.execute(
                     """
-                    SELECT o.*, d.id AS dossier_id, d.opponent_style_profile, d.updated_at AS dossier_updated_at
+                    SELECT o.*,
+                           (SELECT d.id FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS dossier_id,
+                           (SELECT d.opponent_style_profile FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS opponent_style_profile,
+                           (SELECT d.updated_at FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS dossier_updated_at
                     FROM opponents o
-                    LEFT JOIN opponent_dossiers d ON d.opponent_id = o.id
                     WHERE LOWER(o.name) LIKE LOWER(?)
                     ORDER BY o.updated_at DESC, o.name ASC
                     """,
@@ -609,9 +753,11 @@ class SQLiteFencingRepository:
             else:
                 rows = conn.execute(
                     """
-                    SELECT o.*, d.id AS dossier_id, d.opponent_style_profile, d.updated_at AS dossier_updated_at
+                    SELECT o.*,
+                           (SELECT d.id FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS dossier_id,
+                           (SELECT d.opponent_style_profile FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS opponent_style_profile,
+                           (SELECT d.updated_at FROM opponent_dossiers d WHERE d.opponent_id = o.id ORDER BY d.updated_at DESC LIMIT 1) AS dossier_updated_at
                     FROM opponents o
-                    LEFT JOIN opponent_dossiers d ON d.opponent_id = o.id
                     ORDER BY o.updated_at DESC, o.name ASC
                     """
                 ).fetchall()
@@ -624,6 +770,51 @@ class SQLiteFencingRepository:
                         "name": row["name"],
                         "handedness": row["handedness"],
                         "has_dossier": row["dossier_id"] is not None,
+                        "style_preview": row["opponent_style_profile"] or "",
+                        "dossier_updated_at": row["dossier_updated_at"],
+                        **h2h,
+                    }
+                )
+            return results
+
+    def list_scouting_reports(
+        self, query: str = "", fencer_name: Optional[str] = None
+    ) -> list[dict[str, Any]]:
+        cleaned_q = query.strip()
+        cleaned_fencer = (fencer_name or "").strip()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if cleaned_q:
+            clauses.append("LOWER(o.name) LIKE LOWER(?)")
+            params.append(f"%{cleaned_q}%")
+        if cleaned_fencer and cleaned_fencer.lower() != "all":
+            clauses.append("LOWER(d.fencer_name) = LOWER(?)")
+            params.append(cleaned_fencer)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT o.id, o.name, o.handedness,
+                       d.id AS dossier_id, d.fencer_name, d.opponent_style_profile,
+                       d.updated_at AS dossier_updated_at
+                FROM opponent_dossiers d
+                JOIN opponents o ON o.id = d.opponent_id
+                {where_sql}
+                ORDER BY o.name ASC, d.fencer_name ASC
+                """,
+                params,
+            ).fetchall()
+            results: list[dict[str, Any]] = []
+            for row in rows:
+                f_name = (row["fencer_name"] or "").strip()
+                h2h = self._compute_h2h_for_opponent(conn, row["id"], fencer_name=f_name or None)
+                results.append(
+                    {
+                        "id": row["id"],
+                        "name": row["name"],
+                        "handedness": row["handedness"],
+                        "fencer_name": f_name,
+                        "has_dossier": True,
                         "style_preview": row["opponent_style_profile"] or "",
                         "dossier_updated_at": row["dossier_updated_at"],
                         **h2h,
@@ -1444,34 +1635,60 @@ class SQLiteFencingRepository:
 
     # --- Opponent Dossiers ---
 
-    def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]:
+    def get_opponent_dossier_row(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
+        cleaned_fencer = (fencer_name or "").strip()
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM opponent_dossiers WHERE opponent_id = ?",
-                (opponent_id,),
-            ).fetchone()
+            if cleaned_fencer and cleaned_fencer.lower() != "all":
+                row = conn.execute(
+                    """
+                    SELECT * FROM opponent_dossiers
+                    WHERE opponent_id = ? AND LOWER(fencer_name) = LOWER(?)
+                    """,
+                    (opponent_id, cleaned_fencer),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT * FROM opponent_dossiers
+                    WHERE opponent_id = ?
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (opponent_id,),
+                ).fetchone()
             if not row:
                 return None
             return {
                 "opponent_id": row["opponent_id"],
-                "opponent_style_profile": row["opponent_style_profile"],
-                "evolution_and_adjustments": row["evolution_and_adjustments"],
-                "what_has_worked": json.loads(row["what_has_worked_json"] or "[]"),
-                "traps_to_avoid": json.loads(row["traps_to_avoid_json"] or "[]"),
-                "rematch_game_plan": json.loads(row["rematch_game_plan_json"] or "[]"),
+                "fencer_name": row["fencer_name"],
+                "opponent_style_profile": sanitize_dossier_text(row["opponent_style_profile"]),
+                "evolution_and_adjustments": sanitize_dossier_text(row["evolution_and_adjustments"]),
+                "what_has_worked": _sanitize_json_value(json.loads(row["what_has_worked_json"] or "[]")),
+                "traps_to_avoid": _sanitize_json_value(json.loads(row["traps_to_avoid_json"] or "[]")),
+                "rematch_game_plan": _sanitize_json_value(json.loads(row["rematch_game_plan_json"] or "[]")),
                 "updated_at": row["updated_at"],
             }
 
-    def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]:
+    def upsert_opponent_dossier(
+        self, opponent_id: int, dossier: OpponentDossierOutput, fencer_name: str = ""
+    ) -> dict[str, Any]:
         now = utcnow_iso()
+        cleaned_fencer = (fencer_name or "").strip()
+        clean_profile = sanitize_dossier_text(dossier.opponent_style_profile)
+        clean_evolution = sanitize_dossier_text(dossier.evolution_and_adjustments)
+        clean_worked = _sanitize_json_value(dossier.what_has_worked)
+        clean_traps = _sanitize_json_value(dossier.traps_to_avoid)
+        clean_plan = _sanitize_json_value([cue.model_dump() for cue in dossier.rematch_game_plan])
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO opponent_dossiers (
-                    opponent_id, opponent_style_profile, evolution_and_adjustments,
+                    opponent_id, fencer_name, opponent_style_profile, evolution_and_adjustments,
                     what_has_worked_json, traps_to_avoid_json, rematch_game_plan_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(opponent_id) DO UPDATE SET
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(opponent_id, fencer_name) DO UPDATE SET
                     opponent_style_profile = excluded.opponent_style_profile,
                     evolution_and_adjustments = excluded.evolution_and_adjustments,
                     what_has_worked_json = excluded.what_has_worked_json,
@@ -1481,71 +1698,140 @@ class SQLiteFencingRepository:
                 """,
                 (
                     opponent_id,
-                    dossier.opponent_style_profile,
-                    dossier.evolution_and_adjustments,
-                    json.dumps(dossier.what_has_worked),
-                    json.dumps(dossier.traps_to_avoid),
-                    json.dumps([cue.model_dump() for cue in dossier.rematch_game_plan]),
+                    cleaned_fencer,
+                    clean_profile,
+                    clean_evolution,
+                    json.dumps(clean_worked),
+                    json.dumps(clean_traps),
+                    json.dumps(clean_plan),
                     now,
                 ),
             )
             conn.execute("UPDATE opponents SET updated_at = ? WHERE id = ?", (now, opponent_id))
-        return self.get_opponent_dossier_row(opponent_id)  # type: ignore[return-value]
+        return self.get_opponent_dossier_row(opponent_id, fencer_name=cleaned_fencer)  # type: ignore[return-value]
 
-    def delete_opponent_dossier(self, opponent_id: int) -> bool:
+    def delete_opponent_dossier(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> bool:
+        cleaned_fencer = (fencer_name or "").strip()
         with self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM opponent_dossiers WHERE opponent_id = ?",
-                (opponent_id,),
-            )
+            if cleaned_fencer and cleaned_fencer.lower() != "all":
+                cur = conn.execute(
+                    "DELETE FROM opponent_dossiers WHERE opponent_id = ? AND LOWER(fencer_name) = LOWER(?)",
+                    (opponent_id, cleaned_fencer),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM opponent_dossiers WHERE opponent_id = ?",
+                    (opponent_id,),
+                )
             return cur.rowcount > 0
 
-    def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]:
+    def list_bouts_for_opponent(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> list[dict[str, Any]]:
+        cleaned_fencer = (fencer_name or "").strip()
         with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT b.*,
-                       COUNT(t.id) AS touch_count,
-                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
-                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
-                       SUM(CASE WHEN t.needs_verification = 1 THEN 1 ELSE 0 END) AS verification_count,
-                       SUM(CASE WHEN t.error_type IN ('tactical', 'both') THEN 1 ELSE 0 END) AS tactical_touch_errors,
-                       SUM(CASE WHEN t.error_type IN ('execution', 'both') THEN 1 ELSE 0 END) AS execution_touch_errors
-                FROM bouts b
-                LEFT JOIN touches t ON t.bout_id = b.id
-                WHERE b.opponent_id = ?
-                GROUP BY b.id
-                ORDER BY b.bout_date DESC, b.created_at DESC
-                """,
-                (opponent_id,),
-            ).fetchall()
+            if cleaned_fencer and cleaned_fencer.lower() != "all":
+                rows = conn.execute(
+                    """
+                    SELECT b.*,
+                           COUNT(t.id) AS touch_count,
+                           SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                           SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
+                           SUM(CASE WHEN t.needs_verification = 1 THEN 1 ELSE 0 END) AS verification_count,
+                           SUM(CASE WHEN t.error_type IN ('tactical', 'both') THEN 1 ELSE 0 END) AS tactical_touch_errors,
+                           SUM(CASE WHEN t.error_type IN ('execution', 'both') THEN 1 ELSE 0 END) AS execution_touch_errors
+                    FROM bouts b
+                    LEFT JOIN touches t ON t.bout_id = b.id
+                    WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                    GROUP BY b.id
+                    ORDER BY b.bout_date DESC, b.created_at DESC
+                    """,
+                    (opponent_id, cleaned_fencer),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT b.*,
+                           COUNT(t.id) AS touch_count,
+                           SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                           SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
+                           SUM(CASE WHEN t.needs_verification = 1 THEN 1 ELSE 0 END) AS verification_count,
+                           SUM(CASE WHEN t.error_type IN ('tactical', 'both') THEN 1 ELSE 0 END) AS tactical_touch_errors,
+                           SUM(CASE WHEN t.error_type IN ('execution', 'both') THEN 1 ELSE 0 END) AS execution_touch_errors
+                    FROM bouts b
+                    LEFT JOIN touches t ON t.bout_id = b.id
+                    WHERE b.opponent_id = ?
+                    GROUP BY b.id
+                    ORDER BY b.bout_date DESC, b.created_at DESC
+                    """,
+                    (opponent_id,),
+                ).fetchall()
             return [self._row_to_bout_summary(r) for r in rows]
 
-    def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]:
+    def get_opponent_scouting_card(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
+        cleaned_fencer = (fencer_name or "").strip()
+        if cleaned_fencer.lower() == "all":
+            cleaned_fencer = ""
         with self._connect() as conn:
             opp = conn.execute("SELECT * FROM opponents WHERE id = ?", (opponent_id,)).fetchone()
             if not opp:
                 return None
-            h2h = self._compute_h2h_for_opponent(conn, opponent_id)
-            tendency_rows = conn.execute(
+            dossier_fencers_rows = conn.execute(
                 """
-                SELECT t.opp_tendency, COUNT(*) AS cnt
-                FROM touches t
-                JOIN bouts b ON b.id = t.bout_id
-                WHERE b.opponent_id = ? AND t.opp_tendency IS NOT NULL AND TRIM(t.opp_tendency) != ''
-                GROUP BY t.opp_tendency
-                ORDER BY cnt DESC, t.opp_tendency ASC
-                LIMIT 10
+                SELECT DISTINCT fencer_name FROM opponent_dossiers
+                WHERE opponent_id = ? AND TRIM(fencer_name) != ''
+                ORDER BY fencer_name ASC
                 """,
                 (opponent_id,),
             ).fetchall()
-        dossier = self.get_opponent_dossier_row(opponent_id)
-        bouts = self.list_bouts_for_opponent(opponent_id)
+            available_fencers = [r["fencer_name"] for r in dossier_fencers_rows]
+            target_fencer = cleaned_fencer
+            if not target_fencer and len(available_fencers) == 1:
+                target_fencer = available_fencers[0]
+
+            h2h = self._compute_h2h_for_opponent(conn, opponent_id, fencer_name=target_fencer or None)
+            if target_fencer:
+                tendency_rows = conn.execute(
+                    """
+                    SELECT t.opp_tendency, COUNT(*) AS cnt
+                    FROM touches t
+                    JOIN bouts b ON b.id = t.bout_id
+                    WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                      AND t.opp_tendency IS NOT NULL AND TRIM(t.opp_tendency) != ''
+                    GROUP BY t.opp_tendency
+                    ORDER BY cnt DESC, t.opp_tendency ASC
+                    LIMIT 10
+                    """,
+                    (opponent_id, target_fencer),
+                ).fetchall()
+            else:
+                tendency_rows = conn.execute(
+                    """
+                    SELECT t.opp_tendency, COUNT(*) AS cnt
+                    FROM touches t
+                    JOIN bouts b ON b.id = t.bout_id
+                    WHERE b.opponent_id = ? AND t.opp_tendency IS NOT NULL AND TRIM(t.opp_tendency) != ''
+                    GROUP BY t.opp_tendency
+                    ORDER BY cnt DESC, t.opp_tendency ASC
+                    LIMIT 10
+                    """,
+                    (opponent_id,),
+                ).fetchall()
+        dossier = self.get_opponent_dossier_row(opponent_id, fencer_name=target_fencer or None)
+        if not target_fencer and dossier and dossier.get("fencer_name"):
+            target_fencer = dossier["fencer_name"]
+        bouts = self.list_bouts_for_opponent(opponent_id, fencer_name=target_fencer or None)
         return {
             "opponent": {
                 "id": opp["id"],
                 "name": opp["name"],
                 "handedness": opp["handedness"],
+                "fencer_name": target_fencer,
+                "available_fencers": available_fencers,
                 **h2h,
             },
             "dossier": dossier,

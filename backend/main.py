@@ -313,7 +313,7 @@ def create_app(
             fencer_name=fencer_name,
             opponent_name=opponent_name,
             opponent_handedness="Left" if opponent_handedness == "Left" else "Right",
-            fencer_side="Right" if fencer_side == "Right" else "Left",
+            fencer_side=fencer_side if fencer_side in ("Auto", "Left", "Right") else "Auto",
             visual_identifier=visual_identifier,
             tournament_event=tournament_event,
             final_score=final_score,
@@ -536,11 +536,14 @@ def create_app(
         if not bout:
             raise HTTPException(status_code=404, detail="Bout not found.")
         opponent_id = bout["opponent_id"]
+        fencer_name = bout["fencer_name"]
         if not current_repo.delete_bout(bout_id):
             raise HTTPException(status_code=404, detail="Bout not found.")
         dossier_action = "none"
         try:
-            dossier_action = await current_pipeline.reconcile_opponent_dossier_after_bout_delete(opponent_id)
+            dossier_action = await current_pipeline.reconcile_opponent_dossier_after_bout_delete(
+                opponent_id, fencer_name=fencer_name
+            )
         except Exception as exc:
             logger.warning(
                 "Bout %s deleted, but failed to reconcile scouting report for opponent %s: %s",
@@ -623,13 +626,25 @@ def create_app(
         )
         return {"opponent": opponent}
 
-    @app.get("/api/opponents/{opponent_id}")
-    async def get_opponent_scouting_card(
-        opponent_id: int,
+    @app.get("/api/scouting-reports")
+    async def list_scouting_reports(
+        q: str = Query(default=""),
+        fencer: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
-        card = current_repo.get_opponent_scouting_card(opponent_id)
+        return {
+            "reports": current_repo.list_scouting_reports(query=q, fencer_name=fencer),
+        }
+
+    @app.get("/api/opponents/{opponent_id}")
+    async def get_opponent_scouting_card(
+        opponent_id: int,
+        fencer: Optional[str] = Query(default=None),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        card = current_repo.get_opponent_scouting_card(opponent_id, fencer_name=fencer)
         if not card:
             raise HTTPException(status_code=404, detail="Opponent not found.")
         return card
@@ -637,11 +652,15 @@ def create_app(
     @app.post("/api/opponents/{opponent_id}/resynthesize")
     async def resynthesize_opponent(
         opponent_id: int,
+        fencer: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_pipeline: TwoStagePipeline = Depends(get_pipeline),
     ) -> dict[str, Any]:
         try:
-            card = await current_pipeline.resynthesize_opponent_dossier(opponent_id=opponent_id)
+            card = await current_pipeline.resynthesize_opponent_dossier(
+                opponent_id=opponent_id,
+                fencer_name=fencer,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
@@ -651,21 +670,23 @@ def create_app(
     @app.delete("/api/opponents/{opponent_id}/dossier")
     async def delete_opponent_dossier(
         opponent_id: int,
+        fencer: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, bool]:
-        current_repo.delete_opponent_dossier(opponent_id)
+        current_repo.delete_opponent_dossier(opponent_id, fencer_name=fencer)
         return {"ok": True}
 
     @app.post("/api/opponents/{opponent_id}/email")
     async def email_scouting_report(
         opponent_id: int,
         request: Request,
+        fencer: Optional[str] = Query(default=None),
         user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
         current_settings: Settings = Depends(get_settings),
     ) -> dict[str, Any]:
-        card = current_repo.get_opponent_scouting_card(opponent_id)
+        card = current_repo.get_opponent_scouting_card(opponent_id, fencer_name=fencer)
         if not card:
             raise HTTPException(status_code=404, detail="Opponent not found.")
         current_http: HttpTransportProtocol = request.app.state.http_client

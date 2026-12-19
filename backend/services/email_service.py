@@ -173,7 +173,7 @@ def render_bout_report_email(bout: dict[str, Any]) -> tuple[str, str, str]:
               {escape(fencer)} vs. {escape(opponent)}
             </h1>
             <div style="font-size:12px;color:#64748b;">
-              {escape(fencer)} on {escape(fencer_side)} &middot; Opponent {escape(opp_hand)}-handed
+              {(f"{escape(fencer)} on {escape(fencer_side)} &middot; " if fencer_side in ("Left", "Right") else "")}Opponent {escape(opp_hand)}-handed
             </div>
           </td>
           <td style="vertical-align:top;text-align:right;white-space:nowrap;padding-bottom:14px;">
@@ -247,14 +247,16 @@ def render_scouting_report_email(card: dict[str, Any]) -> tuple[str, str, str]:
 
     opp_name = opponent["name"]
     opp_hand = opponent["handedness"]
+    fencer_name = (opponent.get("fencer_name") or "").strip()
     record_label = opponent.get("record_label", "0-0")
     bouts_count = opponent.get("bouts_count", len(bouts))
 
-    subject = f"Scouting Report: {opp_name} ({opp_hand}-Handed Foil)"
+    fencer_suffix = f" — For {fencer_name}" if fencer_name else ""
+    subject = f"Scouting Report: {opp_name} ({opp_hand}-Handed Foil){fencer_suffix}"
 
     # Plain-text fallback
     plain_lines = [
-        f"SCOUTING REPORT: {opp_name} ({opp_hand}-Handed Foil)",
+        f"SCOUTING REPORT: {opp_name} ({opp_hand}-Handed Foil){fencer_suffix}",
         f"H2H Record: {record_label} across {bouts_count} bout(s)",
         "",
     ]

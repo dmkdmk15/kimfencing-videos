@@ -289,7 +289,7 @@ class BoutMetadataInput(BaseModel):
     fencer_name: str = Field(min_length=1, max_length=120)
     opponent_name: str = Field(min_length=1, max_length=120)
     opponent_handedness: Literal["Right", "Left"] = "Right"
-    fencer_side: Literal["Left", "Right"] = "Left"
+    fencer_side: Literal["Auto", "Left", "Right"] = "Auto"
     visual_identifier: Optional[str] = Field(default=None, max_length=240)
     tournament_event: str = Field(min_length=1, max_length=160)
     final_score: Optional[str] = Field(default=None, max_length=120)

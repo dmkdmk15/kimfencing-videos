@@ -397,6 +397,7 @@ class TwoStagePipeline:
             )
             await self.resynthesize_opponent_dossier(
                 opponent_id=bout["opponent_id"],
+                fencer_name=bout["fencer_name"],
                 latest_bout=bout,
                 on_status=lambda msg: _update_status_detail("updating_dossier", msg),
             )
@@ -442,11 +443,18 @@ class TwoStagePipeline:
         self,
         *,
         opponent_id: int,
+        fencer_name: Optional[str] = None,
         latest_bout: Optional[dict[str, Any]] = None,
         on_status: Optional[Any] = None,
         ignore_existing_dossier: bool = False,
     ) -> dict[str, Any]:
-        card = self.repo.get_opponent_scouting_card(opponent_id)
+        target_fencer = (fencer_name or (latest_bout or {}).get("fencer_name") or "").strip()
+        if not target_fencer:
+            all_opp_bouts = self.repo.list_bouts_for_opponent(opponent_id)
+            if all_opp_bouts:
+                target_fencer = all_opp_bouts[0]["fencer_name"]
+
+        card = self.repo.get_opponent_scouting_card(opponent_id, fencer_name=target_fencer or None)
         if not card:
             raise ValueError(f"Opponent {opponent_id} not found.")
         all_bouts = card["bouts"]
@@ -456,6 +464,14 @@ class TwoStagePipeline:
                 raise ValueError("Cannot synthesize dossier without at least one analyzed bout.")
             target_bout = self.repo.get_bout(all_bouts[0]["id"])
         assert target_bout is not None
+        if not target_fencer:
+            target_fencer = (target_bout.get("fencer_name") or "").strip()
+
+        other_fencer_bouts = [
+            b
+            for b in self.repo.list_bouts_for_opponent(opponent_id)
+            if target_fencer and b["fencer_name"].strip().lower() != target_fencer.lower()
+        ]
 
         dossier_output = await asyncio.to_thread(
             self.gemini_service.synthesize_opponent_dossier,
@@ -464,21 +480,27 @@ class TwoStagePipeline:
             latest_bout=target_bout,
             all_bouts_summary=all_bouts,
             top_tendencies=card["top_tendencies"],
+            target_fencer_name=target_fencer or None,
+            other_fencer_bouts_summary=other_fencer_bouts or None,
             on_status=on_status,
         )
-        self.repo.upsert_opponent_dossier(opponent_id, dossier_output)
-        updated_card = self.repo.get_opponent_scouting_card(opponent_id)
+        self.repo.upsert_opponent_dossier(opponent_id, dossier_output, fencer_name=target_fencer)
+        updated_card = self.repo.get_opponent_scouting_card(opponent_id, fencer_name=target_fencer or None)
         assert updated_card is not None
         return updated_card
 
-    async def reconcile_opponent_dossier_after_bout_delete(self, opponent_id: int) -> str:
-        """Re-synthesize an opponent's scouting report from remaining bouts, or delete it if none remain."""
-        card = self.repo.get_opponent_scouting_card(opponent_id)
+    async def reconcile_opponent_dossier_after_bout_delete(
+        self, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> str:
+        """Re-synthesize an opponent's scouting report from remaining bouts for that fencer, or delete it if none remain."""
+        cleaned_fencer = (fencer_name or "").strip() or None
+        card = self.repo.get_opponent_scouting_card(opponent_id, fencer_name=cleaned_fencer)
         if not card or not card.get("bouts"):
-            self.repo.delete_opponent_dossier(opponent_id)
+            self.repo.delete_opponent_dossier(opponent_id, fencer_name=cleaned_fencer)
             return "deleted"
         await self.resynthesize_opponent_dossier(
             opponent_id=opponent_id,
+            fencer_name=cleaned_fencer,
             ignore_existing_dossier=True,
         )
         return "updated"
@@ -498,6 +520,7 @@ class TwoStagePipeline:
                 bout = updated_bout
         card = await self.resynthesize_opponent_dossier(
             opponent_id=bout["opponent_id"],
+            fencer_name=bout["fencer_name"],
             latest_bout=bout,
         )
         return bout, card
