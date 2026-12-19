@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  Upload,
   X,
   XCircle,
 } from "lucide-react";
@@ -20,7 +19,6 @@ import {
   listBouts,
   pollPickerSession,
   retryJob,
-  uploadLocalBoutVideos,
 } from "../api";
 import {
   buildDeProgressionString,
@@ -264,10 +262,6 @@ export function SubmitQueueTab({
   const [queuedNotice, setQueuedNotice] = useState<{ jobId: string; opponent: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [uploadingLocal, setUploadingLocal] = useState(false);
-  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
-  const [showLocalUpload, setShowLocalUpload] = useState(false);
-  const [localFiles, setLocalFiles] = useState<File[]>([]);
 
   const pollTimerRef = useRef<number | null>(null);
 
@@ -517,34 +511,6 @@ export function SubmitQueueTab({
       setErrorMsg(err instanceof Error ? err.message : "Could not start Google Photos Picker session.");
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  async function handleLocalUploadSubmit() {
-    const payload = validateForm();
-    if (!payload) return;
-    if (localFiles.length === 0) {
-      setErrorMsg("Select one or more bout video files first.");
-      return;
-    }
-    setUploadingLocal(true);
-    setUploadProgressText("Uploading 0%...");
-    setQueuedNotice(null);
-    try {
-      const res = await uploadLocalBoutVideos(payload, localFiles, (pct, clipIdx, totalClips) => {
-        setUploadProgressText(
-          totalClips > 1 ? `Uploading clip ${clipIdx}/${totalClips} (${pct}%)...` : `Uploading ${pct}%...`
-        );
-      });
-      setLocalFiles([]);
-      setShowLocalUpload(false);
-      setQueuedNotice({ jobId: res.jobId, opponent: payload.opponent_name });
-      await onRefreshJobs();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Upload failed.");
-    } finally {
-      setUploadingLocal(false);
-      setUploadProgressText(null);
     }
   }
 
@@ -1202,45 +1168,6 @@ export function SubmitQueueTab({
                 </div>
               </div>
             ) : null}
-
-            {/* Secondary local upload fallback */}
-            <div className="border-t border-slate-100 pt-3">
-              <button
-                type="button"
-                onClick={() => setShowLocalUpload((v) => !v)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                {showLocalUpload ? "Hide direct file upload" : "Or upload video clip(s) directly from device"}
-              </button>
-
-              {showLocalUpload ? (
-                <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <input
-                    type="file"
-                    accept="video/*"
-                    multiple
-                    onChange={(e) => setLocalFiles(Array.from(e.target.files || []))}
-                    className="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800"
-                  />
-                  {localFiles.length > 0 ? (
-                    <p className="text-xs font-mono text-slate-600">
-                      {localFiles.length} clip(s) ready:{" "}
-                      {localFiles.map((f) => f.name).join(", ")}
-                    </p>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={uploadingLocal || localFiles.length === 0}
-                    onClick={() => void handleLocalUploadSubmit()}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
-                  >
-                    {uploadingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    {uploadingLocal && uploadProgressText ? uploadProgressText : "Upload Video"}
-                  </button>
-                </div>
-              ) : null}
-            </div>
           </div>
         </div>
       </section>
