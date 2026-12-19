@@ -136,8 +136,12 @@ export function SubmitQueueTab({
 
   const extractTournamentName = (raw?: string | null): string => {
     if (!raw) return "";
-    return raw.split("·")[0]?.trim() ?? "";
+    const base = raw.split("·")[0]?.split(/\s+[-–—]\s+/)[0] ?? "";
+    return base.replace(/\s+/g, " ").trim();
   };
+
+  const normalizeTournamentKey = (name: string): string =>
+    extractTournamentName(name).toLowerCase();
 
   useEffect(() => {
     let active = true;
@@ -171,28 +175,31 @@ export function SubmitQueueTab({
     const jobNames = jobs
       .map((j) => extractTournamentName(j.metadata?.tournament_event))
       .filter(Boolean);
-    const dismissedSet = new Set(dismissedRecentTournaments.map((t) => t.trim().toLowerCase()));
+    const dismissedSet = new Set(
+      dismissedRecentTournaments.map((t) => normalizeTournamentKey(t)).filter(Boolean)
+    );
     const seen = new Set<string>();
     const result: string[] = [];
-    for (const name of [...savedRecentTournaments, ...jobNames, ...boutTournaments]) {
-      const cleaned = name.trim();
+    for (const rawName of [...savedRecentTournaments, ...jobNames, ...boutTournaments]) {
+      const cleaned = extractTournamentName(rawName);
       if (!cleaned) continue;
       const key = cleaned.toLowerCase();
       if (dismissedSet.has(key)) continue;
       if (!seen.has(key)) {
         seen.add(key);
         result.push(cleaned);
-        if (result.length >= 5) break;
+        if (result.length >= 3) break;
       }
     }
     return result;
   }, [savedRecentTournaments, dismissedRecentTournaments, jobs, boutTournaments]);
 
   const rememberTournament = (name: string) => {
-    const cleaned = name.trim();
+    const cleaned = extractTournamentName(name);
     if (!cleaned) return;
+    const key = cleaned.toLowerCase();
     setDismissedRecentTournaments((prev) => {
-      const next = prev.filter((t) => t.toLowerCase() !== cleaned.toLowerCase());
+      const next = prev.filter((t) => normalizeTournamentKey(t) !== key);
       if (next.length !== prev.length) {
         try {
           window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
@@ -203,7 +210,7 @@ export function SubmitQueueTab({
       return next;
     });
     setSavedRecentTournaments((prev) => {
-      const next = [cleaned, ...prev.filter((t) => t.toLowerCase() !== cleaned.toLowerCase())].slice(0, 5);
+      const next = [cleaned, ...prev.filter((t) => normalizeTournamentKey(t) !== key)].slice(0, 3);
       try {
         window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
       } catch {
@@ -214,11 +221,11 @@ export function SubmitQueueTab({
   };
 
   const dismissRecentTournament = (name: string) => {
-    const cleaned = name.trim();
+    const cleaned = extractTournamentName(name);
     if (!cleaned) return;
     const key = cleaned.toLowerCase();
     setSavedRecentTournaments((prev) => {
-      const next = prev.filter((t) => t.toLowerCase() !== key);
+      const next = prev.filter((t) => normalizeTournamentKey(t) !== key);
       try {
         window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
       } catch {
@@ -227,7 +234,7 @@ export function SubmitQueueTab({
       return next;
     });
     setDismissedRecentTournaments((prev) => {
-      if (prev.some((t) => t.toLowerCase() === key)) return prev;
+      if (prev.some((t) => normalizeTournamentKey(t) === key)) return prev;
       const next = [...prev, key];
       try {
         window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
@@ -651,7 +658,7 @@ export function SubmitQueueTab({
               {selectedOpponent ? (
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono font-semibold text-slate-500">
-                    {selectedOpponent.handedness === "Left" ? "LH" : "RH"}
+                    {selectedOpponent.handedness === "Left" ? "L" : "R"}
                   </span>
                   {selectedOpponent.bouts_count > 0 ? (
                     <button
@@ -728,7 +735,7 @@ export function SubmitQueueTab({
                       >
                         <span>{parseOpponentName(opp.name).display}</span>
                         <span className="font-mono text-xs text-slate-500">
-                          {opp.handedness === "Left" ? "LH" : "RH"}
+                          {opp.handedness === "Left" ? "L" : "R"}
                         </span>
                       </button>
                     </li>
@@ -750,8 +757,8 @@ export function SubmitQueueTab({
                   >
                     {(
                       [
-                        { value: "Right", label: "RH" },
-                        { value: "Left", label: "LH" },
+                        { value: "Right", label: "R" },
+                        { value: "Left", label: "L" },
                       ] as const
                     ).map((opt) => {
                       const checked = newOppHand === opt.value;

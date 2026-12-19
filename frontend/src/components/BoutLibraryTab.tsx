@@ -496,12 +496,12 @@ export function BoutLibraryTab({
                       >
                         {sortOpponentsByLastName(opponents).map((o) => (
                           <option key={o.id} value={o.name}>
-                            {parseOpponentName(o.name).display} ({o.handedness === "Left" ? "LH" : "RH"})
+                            {parseOpponentName(o.name).display} ({o.handedness === "Left" ? "L" : "R"})
                           </option>
                         ))}
                         {!opponents.some((o) => o.name === editOpponent) && editOpponent ? (
                           <option value={editOpponent}>
-                            {editOpponent} ({editOppHand === "Left" ? "LH" : "RH"})
+                            {editOpponent} ({editOppHand === "Left" ? "L" : "R"})
                           </option>
                         ) : null}
                       </select>
