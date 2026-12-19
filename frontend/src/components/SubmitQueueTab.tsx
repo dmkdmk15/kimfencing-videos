@@ -6,6 +6,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
   X,
@@ -254,11 +255,12 @@ export function SubmitQueueTab({
   const [newFencerName, setNewFencerName] = useState("");
   const [newFencerHand, setNewFencerHand] = useState<"Right" | "Left">("Right");
 
-  // Add Opponent inline form
-  const [showAddOpponent, setShowAddOpponent] = useState(false);
-  const [newOppName, setNewOppName] = useState("");
+  // Searchable Opponent combobox + inline new-opponent prompt
+  const [opponentSearch, setOpponentSearch] = useState("");
+  const [opponentDropdownOpen, setOpponentDropdownOpen] = useState(false);
   const [newOppHand, setNewOppHand] = useState<"Right" | "Left">("Right");
   const [savingOpponent, setSavingOpponent] = useState(false);
+  const opponentComboRef = useRef<HTMLDivElement | null>(null);
 
   const [activePicker, setActivePicker] = useState<PickerSessionResponse | null>(null);
   const [pickerStatusText, setPickerStatusText] = useState<string | null>(null);
@@ -278,6 +280,21 @@ export function SubmitQueueTab({
   }, [fencers, fencerName]);
 
   useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        opponentComboRef.current &&
+        !opponentComboRef.current.contains(event.target as Node)
+      ) {
+        setOpponentDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (pollTimerRef.current !== null) {
         window.clearTimeout(pollTimerRef.current);
@@ -289,6 +306,28 @@ export function SubmitQueueTab({
     if (!selectedOpponentId) return null;
     return opponents.find((o) => String(o.id) === selectedOpponentId) ?? null;
   }, [opponents, selectedOpponentId]);
+
+  const sortedOpponents = useMemo(() => sortOpponentsByLastName(opponents), [opponents]);
+
+  const filteredOpponents = useMemo(() => {
+    const q = opponentSearch.trim().toLowerCase();
+    if (!q) return sortedOpponents;
+    return sortedOpponents.filter((opp) => {
+      const display = parseOpponentName(opp.name).display.toLowerCase();
+      return opp.name.toLowerCase().includes(q) || display.includes(q);
+    });
+  }, [sortedOpponents, opponentSearch]);
+
+  const trimmedOpponentSearch = opponentSearch.trim();
+  const hasExactOpponentMatch = useMemo(() => {
+    if (!trimmedOpponentSearch) return false;
+    const target = trimmedOpponentSearch.toLowerCase();
+    return opponents.some((opp) => opp.name.trim().toLowerCase() === target);
+  }, [opponents, trimmedOpponentSearch]);
+
+  const showNewOpponentPrompt = Boolean(
+    trimmedOpponentSearch && !selectedOpponent && !hasExactOpponentMatch
+  );
 
   const isDeRound = round !== "Pool";
 
@@ -529,7 +568,7 @@ export function SubmitQueueTab({
   }
 
   async function handleAddOpponent() {
-    const clean = newOppName.trim();
+    const clean = opponentSearch.trim();
     if (!clean) return;
     setSavingOpponent(true);
     try {
@@ -539,9 +578,9 @@ export function SubmitQueueTab({
       });
       await onRefreshOpponents();
       setSelectedOpponentId(String(created.id));
-      setNewOppName("");
+      setOpponentSearch(created.name);
       setNewOppHand("Right");
-      setShowAddOpponent(false);
+      setOpponentDropdownOpen(false);
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to add opponent.");
@@ -679,98 +718,151 @@ export function SubmitQueueTab({
             ) : null}
           </div>
 
-          {/* Opponent Dropdown + Add Opponent */}
-          <div>
+          {/* Searchable Opponent Field + Inline New-Opponent Prompt */}
+          <div ref={opponentComboRef} className="relative">
             <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="opponent-select" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <label htmlFor="opponent-search-input" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Opponent
               </label>
-              <div className="flex items-center gap-3">
-                {selectedOpponent && selectedOpponent.bouts_count > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenOpponent(selectedOpponent.id)}
-                    className="text-xs font-mono font-semibold text-sky-700 hover:underline"
-                  >
-                    H2H {selectedOpponent.record_label} · View Report
-                  </button>
-                ) : null}
+              {selectedOpponent ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-semibold text-slate-500">
+                    {selectedOpponent.handedness === "Left" ? "LH" : "RH"}
+                  </span>
+                  {selectedOpponent.bouts_count > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOpponent(selectedOpponent.id, fencerName)}
+                      className="text-xs font-mono font-semibold text-sky-700 hover:underline"
+                    >
+                      H2H {selectedOpponent.record_label} · View Report
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="opponent-search-input"
+                type="text"
+                autoComplete="off"
+                value={opponentSearch}
+                onFocus={() => setOpponentDropdownOpen(true)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOpponentSearch(val);
+                  setOpponentDropdownOpen(true);
+                  const exact = opponents.find(
+                    (o) => o.name.trim().toLowerCase() === val.trim().toLowerCase()
+                  );
+                  setSelectedOpponentId(exact ? String(exact.id) : "");
+                }}
+                placeholder="Search existing or type new opponent name..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-9 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              />
+              {opponentSearch ? (
                 <button
                   type="button"
-                  onClick={() => setShowAddOpponent((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900"
+                  onClick={() => {
+                    setOpponentSearch("");
+                    setSelectedOpponentId("");
+                    setOpponentDropdownOpen(true);
+                  }}
+                  aria-label="Clear opponent"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Add Opponent
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              ) : null}
             </div>
-            <select
-              id="opponent-select"
-              value={selectedOpponentId}
-              onChange={(e) => setSelectedOpponentId(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-            >
-              <option value="">
-                {opponents.length === 0 ? "No opponents yet — click + Add Opponent" : "Select opponent..."}
-              </option>
-              {sortOpponentsByLastName(opponents).map((opp) => (
-                <option key={opp.id} value={String(opp.id)}>
-                  {parseOpponentName(opp.name).display} ({opp.handedness === "Left" ? "LH" : "RH"})
-                </option>
-              ))}
-            </select>
 
-            {showAddOpponent ? (
-              <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <input
-                  type="text"
-                  value={newOppName}
-                  onChange={(e) => setNewOppName(e.target.value)}
-                  placeholder="Opponent full name"
-                  className="flex-1 min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                />
-                <div
-                  role="radiogroup"
-                  aria-label="Opponent handedness"
-                  className="inline-flex items-center gap-2 shrink-0"
-                >
-                  {(
-                    [
-                      { value: "Right", label: "RH" },
-                      { value: "Left", label: "LH" },
-                    ] as const
-                  ).map((opt) => {
-                    const checked = newOppHand === opt.value;
-                    return (
-                      <label
-                        key={opt.value}
-                        className={`min-h-[40px] px-3 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition select-none ${
-                          checked
-                            ? "border-slate-900 bg-white text-slate-900 shadow-xs"
-                            : "border-slate-300 bg-white/70 text-slate-600 hover:bg-white"
+            {opponentDropdownOpen && filteredOpponents.length > 0 ? (
+              <ul
+                role="listbox"
+                aria-label="Matching opponents"
+                className="absolute z-20 mt-1.5 w-full max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+              >
+                {filteredOpponents.map((opp) => {
+                  const isSelected = String(opp.id) === selectedOpponentId;
+                  return (
+                    <li key={opp.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedOpponentId(String(opp.id));
+                          setOpponentSearch(opp.name);
+                          setOpponentDropdownOpen(false);
+                          setErrorMsg(null);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left text-sm flex items-center justify-between gap-2 transition ${
+                          isSelected
+                            ? "bg-sky-50 text-sky-900 font-semibold"
+                            : "text-slate-800 hover:bg-slate-50"
                         }`}
                       >
-                        <input
-                          type="radio"
-                          name="new-opponent-hand"
-                          value={opt.value}
-                          checked={checked}
-                          onChange={() => setNewOppHand(opt.value)}
-                          className="accent-slate-900 w-3.5 h-3.5"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
+                        <span>{parseOpponentName(opp.name).display}</span>
+                        <span className="font-mono text-xs text-slate-500">
+                          {opp.handedness === "Left" ? "LH" : "RH"}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+
+            {showNewOpponentPrompt ? (
+              <div className="mt-2.5 p-3 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-xs text-slate-700">
+                  Add <span className="font-semibold text-slate-900">&ldquo;{trimmedOpponentSearch}&rdquo;</span> as a new opponent?
+                </p>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div
+                    role="radiogroup"
+                    aria-label="New opponent handedness"
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    {(
+                      [
+                        { value: "Right", label: "RH" },
+                        { value: "Left", label: "LH" },
+                      ] as const
+                    ).map((opt) => {
+                      const checked = newOppHand === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition select-none ${
+                            checked
+                              ? "border-slate-900 bg-white text-slate-900 shadow-xs"
+                              : "border-slate-300 bg-white/70 text-slate-600 hover:bg-white"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="new-opponent-hand"
+                            value={opt.value}
+                            checked={checked}
+                            onChange={() => setNewOppHand(opt.value)}
+                            className="accent-slate-900 w-3.5 h-3.5"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingOpponent}
+                    onClick={() => void handleAddOpponent()}
+                    className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {savingOpponent ? "Adding..." : "Add Opponent"}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={savingOpponent}
-                  onClick={() => void handleAddOpponent()}
-                  className="min-h-[40px] rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {savingOpponent ? "Saving..." : "Save"}
-                </button>
               </div>
             ) : null}
           </div>
