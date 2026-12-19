@@ -21,7 +21,7 @@ def build_ffmpeg_command(input_path: Path, output_path: Path) -> list[str]:
         "-c:v",
         "libx264",
         "-preset",
-        "fast",
+        "veryfast",
         "-crf",
         "26",
         "-c:a",

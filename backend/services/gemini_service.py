@@ -126,12 +126,16 @@ class GeminiFencingService:
         opp_hand = metadata.get("opponent_handedness", "Right")
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
         return (
-            f"You are an expert foil fencing tactical analyst. Analyze the uploaded bout video(s) for "
-            f"{fencer_name} (starting on the {side}, {visual_id}) against {opponent_name} ({opp_hand}-handed). "
-            f"Final/period scores provided: {scores}. Log every scoring touch (and major tactical turning points). "
+            f"You are an expert foil fencing tactical analyst. Analyze both the visual action AND the audio track "
+            f"of the uploaded bout video(s) for {fencer_name} (starting on the {side}, {visual_id}) against "
+            f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
+            f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
             f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry). "
-            f"Flag any touch where the scoring box light or fast blade contact was obscured by setting needs_verification: true."
+            f"Factor in audible strip-side coaching (e.g., coach affirmations that an action was the right idea, tactical cues between touches) "
+            f"and referee verbal calls/buzzers to confirm right-of-way and identify cases where {fencer_name} made the right tactical read "
+            f"or where the referee may have missed a call (note disputed/borderline ref calls in action_summary rather than blaming tactics). "
+            f"Flag any touch where the scoring box light, fast blade contact, or referee call was obscured or disputed by setting needs_verification: true."
         )
 
     def analyze_bout_videos(
@@ -209,9 +213,12 @@ class GeminiFencingService:
                         f"Opponent: {metadata.get('opponent_name')} ({metadata.get('opponent_handedness', 'Right')}-handed)\n"
                         f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}"
                         f"{focus_context}\n\n"
-                        "Instructions: Analyze all uploaded period clips sequentially and log every scoring touch "
-                        "with MM:SS timestamp within the corresponding clip/period, strip_zone, phase, result, "
-                        "error_type, habit_tag, opp_tendency, action_summary, and needs_verification. "
+                        "Instructions: Analyze both the video and audio track of all uploaded period clips sequentially "
+                        "(including referee calls, scoring-box buzzers, and audible strip-side coach affirmations or cues). "
+                        "Log every scoring touch with MM:SS timestamp within the corresponding clip/period, strip_zone, phase, "
+                        "result, error_type, habit_tag, opp_tendency, action_summary, and needs_verification. "
+                        "If coach audio or visual evidence indicates our fencer had the right tactical read or the referee "
+                        "may have missed a call, note that in action_summary and avoid misclassifying it as a tactical mistake. "
                         "Also include 1-5 key_turning_points (major tactical shifts or momentum swings with timestamps) "
                         "and 3-5 for_next_time rematch adjustments written directly to our fencer in "
                         "'Actionable Cue Title: specific tactical and execution detail referencing timestamps' format."

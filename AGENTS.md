@@ -27,4 +27,4 @@ A mobile-first, "set-and-forget" full-stack web app for analyzing youth Women's 
    - **Stage 2 (Sequential Processing):** Run `ffmpeg` compression and Gemini analysis **one bout at a time** in a background queue to avoid CPU/RAM spikes on Cloud Run.
 2. **Standard Compression Profile:**
    ```bash
-   ffmpeg -i input.mp4 -vf "scale=-2:720" -r 24 -c:v libx264 -preset fast -crf 26 -c:a aac -b:a 64k -movflags +faststart output.mp4
+   ffmpeg -i input.mp4 -vf "scale=-2:720" -r 24 -c:v libx264 -preset veryfast -crf 26 -c:a aac -b:a 64k -movflags +faststart output.mp4

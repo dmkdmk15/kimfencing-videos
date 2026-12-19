@@ -505,7 +505,7 @@ class FencingAppEndToEndTests(unittest.TestCase):
                 "-c:v",
                 "libx264",
                 "-preset",
-                "fast",
+                "veryfast",
                 "-crf",
                 "26",
                 "-c:a",
