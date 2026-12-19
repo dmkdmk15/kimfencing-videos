@@ -144,6 +144,18 @@ class GcsSqliteSync:
         blob.upload_from_filename(str(local_path), content_type="video/mp4")
         return f"gs://{self.bucket_name}/{object_name}"
 
+    def clip_uri_and_writer_factory(self, job_id: str, clip_name: str) -> tuple[str, Any]:
+        """Return (gs:// URI, writer_factory) that streams chunks directly to GCS without touching /tmp."""
+        object_name = f"tmp_clips/{job_id}/{clip_name}"
+        gcs_uri = f"gs://{self.bucket_name}/{object_name}"
+
+        def _open_writer() -> Any:
+            client = self._get_client()
+            blob = client.bucket(self.bucket_name).blob(object_name)
+            return blob.open("wb", content_type="video/mp4", chunk_size=8 * 1024 * 1024)
+
+        return gcs_uri, _open_writer
+
     def download_clip(self, gcs_uri: str, dest_path: Path) -> Path:
         """Download a staged clip from gs://<bucket>/<object> to local /tmp for compression."""
         prefix = "gs://"

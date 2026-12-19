@@ -155,6 +155,25 @@ class PhotosPickerClient:
         assert last_exc is not None
         raise last_exc
 
+    async def download_video_to_writer(self, access_token: str, base_url: str, writer_factory: Any) -> int:
+        download_url = base_url if base_url.endswith("=dv") else f"{base_url}=dv"
+        headers = {"Authorization": f"Bearer {access_token}"}
+        last_exc: Exception | None = None
+        for attempt in range(1, 4):
+            try:
+                return await self.http_client.stream_to_writer(
+                    download_url,
+                    writer_factory,
+                    headers=headers,
+                    timeout=300.0,
+                )
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 3:
+                    await asyncio.sleep(1.5 * attempt)
+        assert last_exc is not None
+        raise last_exc
+
     async def delete_session(self, access_token: str, session_id: str) -> None:
         resp = await self.http_client.request(
             "DELETE",

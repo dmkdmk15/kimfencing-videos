@@ -69,6 +69,8 @@ def _call_with_transient_retry(
                     f"Gemini busy ({label}) — retrying in {int(wait_sec)}s (attempt {attempt + 2}/{total_attempts})..."
                 )
             time.sleep(wait_sec)
+            if on_status:
+                on_status(f"Running {label} (attempt {attempt + 2}/{total_attempts})...")
     raise RuntimeError(f"Exhausted retries for {label}.")
 
 

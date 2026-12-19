@@ -47,6 +47,7 @@ class TwoStagePipeline:
         self._active_stage2_task: Optional[asyncio.Task[None]] = None
         self._cancelled_job_ids: set[str] = set()
         self._queued_job_ids: set[str] = set()
+        self._download_semaphore = asyncio.Semaphore(3)
 
     @staticmethod
     def _is_gcs_uri(ref: str) -> bool:
@@ -166,8 +167,13 @@ class TwoStagePipeline:
     ) -> None:
         job_dir = self.settings.temp_storage_dir / job_id
         raw_dir = job_dir / "raw"
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        semaphore = asyncio.Semaphore(3)
+        use_direct_gcs = (
+            self.gcs_sync is not None
+            and hasattr(self.gcs_sync, "clip_uri_and_writer_factory")
+            and hasattr(self.picker_client.http_client, "stream_to_writer")
+        )
+        if not use_direct_gcs:
+            raw_dir.mkdir(parents=True, exist_ok=True)
         total = len(video_items)
         completed_count = 0
         progress_lock = asyncio.Lock()
@@ -183,15 +189,21 @@ class TwoStagePipeline:
                 media_file.get("filename") or f"period_{idx + 1}.mp4",
                 fallback=f"period_{idx + 1}.mp4",
             )
-            dest = raw_dir / f"{idx + 1:02d}_{safe_name}"
-            async with semaphore:
-                await self.picker_client.download_video(access_token, base_url, dest)
-                if self.gcs_sync is not None:
-                    gcs_uri = await asyncio.to_thread(self.gcs_sync.upload_clip, job_id, dest)
-                    dest.unlink(missing_ok=True)
+            clip_name = f"{idx + 1:02d}_{safe_name}"
+            async with self._download_semaphore:
+                if use_direct_gcs:
+                    gcs_uri, writer_factory = self.gcs_sync.clip_uri_and_writer_factory(job_id, clip_name)
+                    await self.picker_client.download_video_to_writer(access_token, base_url, writer_factory)
                     downloaded_refs[idx] = gcs_uri
                 else:
-                    downloaded_refs[idx] = str(dest)
+                    dest = raw_dir / clip_name
+                    await self.picker_client.download_video(access_token, base_url, dest)
+                    if self.gcs_sync is not None:
+                        gcs_uri = await asyncio.to_thread(self.gcs_sync.upload_clip, job_id, dest)
+                        dest.unlink(missing_ok=True)
+                        downloaded_refs[idx] = gcs_uri
+                    else:
+                        downloaded_refs[idx] = str(dest)
             async with progress_lock:
                 completed_count += 1
                 self.repo.update_job(
@@ -226,6 +238,8 @@ class TwoStagePipeline:
             except Exception:
                 pass
             shutil.rmtree(job_dir, ignore_errors=True)
+            if self.gcs_sync is not None:
+                await asyncio.to_thread(self.gcs_sync.delete_job_clips, job_id)
             self.repo.update_job(
                 job_id,
                 status="failed",

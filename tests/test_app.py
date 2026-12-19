@@ -802,6 +802,20 @@ class FencingAppEndToEndTests(unittest.TestCase):
             def download_to_filename(self, filename: str) -> None:
                 Path(filename).write_bytes(self._store[self._key])
 
+            def open(self, mode: str = "wb", content_type: str = "", chunk_size: int = 0) -> Any:
+                import io
+
+                store = self._store
+                key = self._key
+
+                class _FakeBlobWriter(io.BytesIO):
+                    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+                        if exc_type is None:
+                            store[key] = self.getvalue()
+                        super().__exit__(exc_type, exc, tb)
+
+                return _FakeBlobWriter()
+
         class _FakeBucket:
             def __init__(self, store: dict[str, bytes]) -> None:
                 self._store = store
@@ -830,6 +844,17 @@ class FencingAppEndToEndTests(unittest.TestCase):
             repo1.init_db()
             repo1.get_or_create_opponent("Claire Zhu", "Left")
             self.assertIn("db/kimfencing.db", fake_client.store)
+
+            # Verify zero-/tmp direct streaming writer to GCS
+            gcs_uri, writer_factory = sync1.clip_uri_and_writer_factory("job-123", "01_bout.mp4")
+            self.assertEqual(gcs_uri, "gs://kimfencing-videos-data/tmp_clips/job-123/01_bout.mp4")
+            with writer_factory() as fh:
+                fh.write(b"fake-video-chunk-1")
+                fh.write(b"fake-video-chunk-2")
+            self.assertEqual(
+                fake_client.store["tmp_clips/job-123/01_bout.mp4"],
+                b"fake-video-chunk-1fake-video-chunk-2",
+            )
 
             # Simulate a fresh Cloud Run container restoring from GCS
             db2 = Path(tmp) / "container2.db"

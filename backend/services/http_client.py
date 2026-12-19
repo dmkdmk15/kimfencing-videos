@@ -140,6 +140,36 @@ class Urllib3HttpTransport:
         finally:
             resp.release_conn()
 
+    def _sync_stream_to_writer(
+        self,
+        url: str,
+        writer_factory: Any,
+        *,
+        headers: Optional[dict[str, str]] = None,
+        timeout: float = 300.0,
+    ) -> int:
+        resp = self._pool.request(
+            "GET",
+            url,
+            headers=dict(headers or {}),
+            preload_content=False,
+            timeout=urllib3.Timeout(connect=30.0, read=timeout),
+            redirect=True,
+        )
+        try:
+            if resp.status >= 400:
+                err_body = resp.read(2048).decode("utf-8", errors="replace")
+                raise RuntimeError(f"Download failed with HTTP {resp.status}: {err_body}")
+            written = 0
+            with writer_factory() as fh:
+                for chunk in resp.stream(262144):
+                    if chunk:
+                        fh.write(chunk)
+                        written += len(chunk)
+            return written
+        finally:
+            resp.release_conn()
+
     async def stream_to_file(
         self,
         url: str,
@@ -152,6 +182,22 @@ class Urllib3HttpTransport:
             self._sync_stream_to_file,
             url,
             dest_path,
+            headers=headers,
+            timeout=timeout,
+        )
+
+    async def stream_to_writer(
+        self,
+        url: str,
+        writer_factory: Any,
+        *,
+        headers: Optional[dict[str, str]] = None,
+        timeout: float = 300.0,
+    ) -> int:
+        return await asyncio.to_thread(
+            self._sync_stream_to_writer,
+            url,
+            writer_factory,
             headers=headers,
             timeout=timeout,
         )
