@@ -21,7 +21,14 @@ import {
   retryJob,
   uploadLocalBoutVideos,
 } from "../api";
-import { validateDePeriodScores, validatePoolScore } from "../scoreValidation";
+import {
+  buildDeProgressionString,
+  normalizeScoreProgression,
+  validateDePeriodProgressions,
+  validateDePeriodScores,
+  validatePoolScore,
+  validateScoreProgression,
+} from "../scoreValidation";
 import type {
   AnalysisJob,
   BoutMetadataPayload,
@@ -44,7 +51,7 @@ interface SubmitQueueTabProps {
 
 const EVENT_TYPES = ["Y10", "Y12", "Y14", "CDT", "JNR", "SNR"] as const;
 const ROUNDS = [
-  "Pools",
+  "Pool",
   "T256",
   "T128",
   "T64",
@@ -121,7 +128,7 @@ export function SubmitQueueTab({
   });
   const [boutTournaments, setBoutTournaments] = useState<string[]>([]);
   const [eventType, setEventType] = useState<(typeof EVENT_TYPES)[number]>("Y14");
-  const [round, setRound] = useState<(typeof ROUNDS)[number]>("Pools");
+  const [round, setRound] = useState<(typeof ROUNDS)[number]>("Pool");
   const [boutDate, setBoutDate] = useState<string>(getTodayIso());
 
   const extractTournamentName = (raw?: string | null): string => {
@@ -185,6 +192,12 @@ export function SubmitQueueTab({
   const [p1Score, setP1Score] = useState<string>("");
   const [p2Score, setP2Score] = useState<string>("");
   const [p3Score, setP3Score] = useState<string>("");
+  const [prioScore, setPrioScore] = useState<string>("");
+  const [poolProgression, setPoolProgression] = useState<string>("");
+  const [p1Progression, setP1Progression] = useState<string>("");
+  const [p2Progression, setP2Progression] = useState<string>("");
+  const [p3Progression, setP3Progression] = useState<string>("");
+  const [prioProgression, setPrioProgression] = useState<string>("");
 
   // Add Fencer inline form
   const [showAddFencer, setShowAddFencer] = useState(false);
@@ -227,7 +240,7 @@ export function SubmitQueueTab({
     return opponents.find((o) => String(o.id) === selectedOpponentId) ?? null;
   }, [opponents, selectedOpponentId]);
 
-  const isDeRound = round !== "Pools";
+  const isDeRound = round !== "Pool";
 
   function buildFinalScoreString(): string {
     if (!isDeRound) {
@@ -237,6 +250,7 @@ export function SubmitQueueTab({
       { label: "P1", value: p1Score.trim() },
       { label: "P2", value: p2Score.trim() },
       { label: "P3", value: p3Score.trim() },
+      { label: "PRIO", value: prioScore.trim() },
     ].filter((p) => p.value.length > 0);
     if (periods.length === 0) return "";
     const finalVal = periods[periods.length - 1].value;
@@ -254,12 +268,49 @@ export function SubmitQueueTab({
   const deScoreErrors = useMemo(
     () =>
       isDeRound
-        ? validateDePeriodScores(p1Score, p2Score, p3Score, eventType, scoreSubmitAttempted)
-        : { p1: null, p2: null, p3: null, summary: null },
-    [isDeRound, p1Score, p2Score, p3Score, eventType, scoreSubmitAttempted]
+        ? validateDePeriodScores(p1Score, p2Score, p3Score, eventType, scoreSubmitAttempted, prioScore)
+        : { p1: null, p2: null, p3: null, prio: null, summary: null },
+    [isDeRound, p1Score, p2Score, p3Score, prioScore, eventType, scoreSubmitAttempted]
   );
 
-  const hasScoreError = isDeRound ? Boolean(deScoreErrors.summary) : Boolean(poolScoreError);
+  const poolProgressionError = useMemo(
+    () =>
+      isDeRound
+        ? null
+        : validateScoreProgression(poolProgression, "Pool", eventType, poolScore),
+    [isDeRound, poolProgression, eventType, poolScore]
+  );
+
+  const deProgressionErrors = useMemo(
+    () =>
+      isDeRound
+        ? validateDePeriodProgressions(
+            [
+              { score: p1Score, progression: p1Progression },
+              { score: p2Score, progression: p2Progression },
+              { score: p3Score, progression: p3Progression },
+              { score: prioScore, progression: prioProgression },
+            ],
+            eventType
+          )
+        : { p1: null, p2: null, p3: null, prio: null, summary: null },
+    [
+      isDeRound,
+      p1Score,
+      p2Score,
+      p3Score,
+      prioScore,
+      p1Progression,
+      p2Progression,
+      p3Progression,
+      prioProgression,
+      eventType,
+    ]
+  );
+
+  const hasScoreError = isDeRound
+    ? Boolean(deScoreErrors.summary || deProgressionErrors.summary)
+    : Boolean(poolScoreError || poolProgressionError);
 
   function validateForm(): BoutMetadataPayload | null {
     setScoreSubmitAttempted(true);
@@ -276,18 +327,55 @@ export function SubmitQueueTab({
       return null;
     }
     if (isDeRound) {
-      const checked = validateDePeriodScores(p1Score, p2Score, p3Score, eventType, true);
-      if (checked.summary) {
+      const checkedScores = validateDePeriodScores(
+        p1Score,
+        p2Score,
+        p3Score,
+        eventType,
+        true,
+        prioScore
+      );
+      const checkedProgs = validateDePeriodProgressions(
+        [
+          { score: p1Score, progression: p1Progression },
+          { score: p2Score, progression: p2Progression },
+          { score: p3Score, progression: p3Progression },
+          { score: prioScore, progression: prioProgression },
+        ],
+        eventType
+      );
+      if (checkedScores.summary || checkedProgs.summary) {
         setErrorMsg("Please fix the highlighted score error(s) before submitting.");
         return null;
       }
     } else {
       const checkedPool = validatePoolScore(poolScore);
-      if (checkedPool) {
-        setErrorMsg("Please fix the highlighted score error before submitting.");
+      const checkedPoolProg = validateScoreProgression(
+        poolProgression,
+        "Pool",
+        eventType,
+        poolScore
+      );
+      if (checkedPool || checkedPoolProg) {
+        setErrorMsg("Please fix the highlighted score error(s) before submitting.");
         return null;
       }
     }
+
+    const builtFinal = buildFinalScoreString();
+    const normalizedProgression = isDeRound
+      ? buildDeProgressionString(p1Progression, p2Progression, p3Progression, prioProgression)
+      : poolProgression.trim()
+      ? normalizeScoreProgression(poolProgression)
+      : "";
+    const lastProgToken = normalizedProgression
+      ? normalizedProgression
+          .split(/[|,]+/)
+          .map((s) => s.replace(/^(?:P[123]|PRIO):\s*/i, "").trim())
+          .filter(Boolean)
+          .pop() || ""
+      : "";
+    const inferredFinal = builtFinal || lastProgToken;
     setErrorMsg(null);
     rememberTournament(tournamentName);
     return {
@@ -297,7 +385,8 @@ export function SubmitQueueTab({
       fencer_side: fencerSide,
       visual_identifier: "",
       tournament_event: `${tournamentName.trim()} · ${eventType} · ${round}`,
-      final_score: buildFinalScoreString(),
+      final_score: inferredFinal,
+      score_progression: normalizedProgression,
       bout_date: boutDate || getTodayIso(),
     };
   }
@@ -762,129 +851,210 @@ export function SubmitQueueTab({
             ) : null}
           </div>
 
-          {/* Optional Score(s): 3 Period inputs for DE rounds, 1 Final Score input for Pools */}
+          {/* Optional Score(s) + Score Progression: 3 Period rows for DE, 1 row for Pools */}
           {isDeRound ? (
-            <div>
-              <div className="flex flex-wrap items-baseline justify-between gap-1 mb-1.5">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                  End-of-Period Scores <span className="font-normal text-slate-400">(optional)</span>
+                  Period Scores &amp; Progression <span className="font-normal text-slate-400">(optional)</span>
                 </span>
                 <span className="text-[11px] text-slate-500">
                   Enter <span className="font-semibold text-slate-700">{fencerName}</span>&apos;s score first
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label htmlFor="p1-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Period 1
+
+              <div className="grid grid-cols-12 gap-2.5 text-[11px] font-medium text-slate-500 px-0.5">
+                <div className="col-span-4 sm:col-span-3">End Score</div>
+                <div className="col-span-8 sm:col-span-9">Score Progression</div>
+              </div>
+
+              {(
+                [
+                  {
+                    id: "p1",
+                    badge: "P1",
+                    isPrio: false,
+                    score: p1Score,
+                    setScore: setP1Score,
+                    scoreErr: deScoreErrors.p1,
+                    scorePlaceholder: "e.g., 5-3",
+                    prog: p1Progression,
+                    setProg: setP1Progression,
+                    progErr: deProgressionErrors.p1,
+                    progPlaceholder: "e.g., 0-1, 1-1, 2-1, 2-2, ...",
+                  },
+                  {
+                    id: "p2",
+                    badge: "P2",
+                    isPrio: false,
+                    score: p2Score,
+                    setScore: setP2Score,
+                    scoreErr: deScoreErrors.p2,
+                    scorePlaceholder: "e.g., 10-6",
+                    prog: p2Progression,
+                    setProg: setP2Progression,
+                    progErr: deProgressionErrors.p2,
+                    progPlaceholder: "Continue running score from P1...",
+                  },
+                  {
+                    id: "p3",
+                    badge: "P3",
+                    isPrio: false,
+                    score: p3Score,
+                    setScore: setP3Score,
+                    scoreErr: deScoreErrors.p3,
+                    scorePlaceholder: eventType === "Y10" ? "e.g., 10-6" : "e.g., 15-9",
+                    prog: p3Progression,
+                    setProg: setP3Progression,
+                    progErr: deProgressionErrors.p3,
+                    progPlaceholder: "Continue running score from P2...",
+                  },
+                  {
+                    id: "prio",
+                    badge: "PRIO",
+                    isPrio: true,
+                    score: prioScore,
+                    setScore: setPrioScore,
+                    scoreErr: deScoreErrors.prio,
+                    scorePlaceholder: "e.g., 13-12",
+                    prog: prioProgression,
+                    setProg: setPrioProgression,
+                    progErr: deProgressionErrors.prio,
+                    progPlaceholder: "Sudden-death priority touch (if any)...",
+                  },
+                ] as const
+              ).map((row) => (
+                <div key={row.id} className="grid grid-cols-12 gap-2.5 items-start">
+                  <div className="col-span-4 sm:col-span-3">
+                    <div className="relative">
+                      <span
+                        className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold tracking-tight ${
+                          row.isPrio ? "text-amber-600" : "text-slate-400"
+                        }`}
+                      >
+                        {row.badge}
+                      </span>
+                      <input
+                        id={`${row.id}-score-input`}
+                        type="text"
+                        value={row.score}
+                        onChange={(e) => {
+                          row.setScore(e.target.value);
+                          setScoreSubmitAttempted(false);
+                        }}
+                        placeholder={row.scorePlaceholder}
+                        aria-label={row.isPrio ? "Priority round end score" : `Period ${row.badge.slice(1)} end score`}
+                        aria-invalid={Boolean(row.scoreErr)}
+                        className={`w-full min-h-[42px] rounded-xl border bg-white ${
+                          row.isPrio ? "pl-11" : "pl-8"
+                        } pr-2.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                          row.scoreErr
+                            ? "border-rose-400 focus:ring-rose-500"
+                            : "border-slate-300 focus:ring-sky-600"
+                        }`}
+                      />
+                    </div>
+                    {row.scoreErr ? (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                        {row.scoreErr}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="col-span-8 sm:col-span-9">
+                    <input
+                      id={`${row.id}-progression-input`}
+                      type="text"
+                      value={row.prog}
+                      onChange={(e) => {
+                        row.setProg(e.target.value);
+                        setScoreSubmitAttempted(false);
+                      }}
+                      placeholder={row.progPlaceholder}
+                      aria-label={`Period ${row.badge.slice(1)} score progression`}
+                      aria-invalid={Boolean(row.progErr)}
+                      className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                        row.progErr
+                          ? "border-rose-400 focus:ring-rose-500"
+                          : "border-slate-300 focus:ring-sky-600"
+                      }`}
+                    />
+                    {row.progErr ? (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                        {row.progErr}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  Score &amp; Progression <span className="font-normal text-slate-400">(optional)</span>
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Enter <span className="font-semibold text-slate-700">{fencerName}</span>&apos;s score first
+                </span>
+              </div>
+
+              <div className="grid grid-cols-12 gap-2.5 items-start">
+                <div className="col-span-4 sm:col-span-3">
+                  <label htmlFor="pool-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Final Score
                   </label>
                   <input
-                    id="p1-score-input"
+                    id="pool-score-input"
                     type="text"
-                    value={p1Score}
+                    value={poolScore}
                     onChange={(e) => {
-                      setP1Score(e.target.value);
+                      setPoolScore(e.target.value);
                       setScoreSubmitAttempted(false);
                     }}
                     placeholder="e.g., 5-3"
-                    aria-invalid={Boolean(deScoreErrors.p1)}
+                    aria-invalid={Boolean(poolScoreError)}
                     className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                      deScoreErrors.p1
+                      poolScoreError
                         ? "border-rose-400 focus:ring-rose-500"
                         : "border-slate-300 focus:ring-sky-600"
                     }`}
                   />
-                  {deScoreErrors.p1 ? (
+                  {poolScoreError ? (
                     <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
-                      {deScoreErrors.p1}
+                      {poolScoreError}
                     </p>
                   ) : null}
                 </div>
-                <div>
-                  <label htmlFor="p2-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Period 2
+                <div className="col-span-8 sm:col-span-9">
+                  <label
+                    htmlFor="pool-progression-input"
+                    className="block text-[11px] font-medium text-slate-500 mb-1"
+                  >
+                    Score Progression
                   </label>
                   <input
-                    id="p2-score-input"
+                    id="pool-progression-input"
                     type="text"
-                    value={p2Score}
+                    value={poolProgression}
                     onChange={(e) => {
-                      setP2Score(e.target.value);
+                      setPoolProgression(e.target.value);
                       setScoreSubmitAttempted(false);
                     }}
-                    placeholder="e.g., 10-6"
-                    aria-invalid={Boolean(deScoreErrors.p2)}
+                    placeholder="e.g., 0-1, 0-2, 0-3, 1-3, 1-4, 1-5"
+                    aria-invalid={Boolean(poolProgressionError)}
                     className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                      deScoreErrors.p2
+                      poolProgressionError
                         ? "border-rose-400 focus:ring-rose-500"
                         : "border-slate-300 focus:ring-sky-600"
                     }`}
                   />
-                  {deScoreErrors.p2 ? (
+                  {poolProgressionError ? (
                     <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
-                      {deScoreErrors.p2}
-                    </p>
-                  ) : null}
-                </div>
-                <div>
-                  <label htmlFor="p3-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Period 3
-                  </label>
-                  <input
-                    id="p3-score-input"
-                    type="text"
-                    value={p3Score}
-                    onChange={(e) => {
-                      setP3Score(e.target.value);
-                      setScoreSubmitAttempted(false);
-                    }}
-                    placeholder={eventType === "Y10" ? "e.g., 10-6" : "e.g., 15-9"}
-                    aria-invalid={Boolean(deScoreErrors.p3)}
-                    className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                      deScoreErrors.p3
-                        ? "border-rose-400 focus:ring-rose-500"
-                        : "border-slate-300 focus:ring-sky-600"
-                    }`}
-                  />
-                  {deScoreErrors.p3 ? (
-                    <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
-                      {deScoreErrors.p3}
+                      {poolProgressionError}
                     </p>
                   ) : null}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div>
-              <div className="flex flex-wrap items-baseline justify-between gap-1 mb-1.5">
-                <label htmlFor="pool-score-input" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                  Final Score <span className="font-normal text-slate-400">(optional)</span>
-                </label>
-                <span className="text-[11px] text-slate-500">
-                  Enter <span className="font-semibold text-slate-700">{fencerName}</span>&apos;s score first
-                </span>
-              </div>
-              <input
-                id="pool-score-input"
-                type="text"
-                value={poolScore}
-                onChange={(e) => {
-                  setPoolScore(e.target.value);
-                  setScoreSubmitAttempted(false);
-                }}
-                placeholder="e.g., 5-3"
-                aria-invalid={Boolean(poolScoreError)}
-                className={`w-full min-h-[44px] rounded-xl border bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                  poolScoreError
-                    ? "border-rose-400 focus:ring-rose-500"
-                    : "border-slate-300 focus:ring-sky-600"
-                }`}
-              />
-              {poolScoreError ? (
-                <p className="mt-1 text-xs font-medium text-rose-600">
-                  {poolScoreError}
-                </p>
-              ) : null}
             </div>
           )}
 

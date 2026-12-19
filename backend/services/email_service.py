@@ -133,10 +133,12 @@ def render_bout_report_email(bout: dict[str, Any]) -> tuple[str, str, str]:
             badge_bg = "#d1fae5" if is_for else "#ffe4e6"
             badge_fg = "#065f46" if is_for else "#9f1239"
             badge_txt = "Scored" if is_for else "Received"
+            period_num = int(t.get("period", 1) or 1)
+            period_label = "PRIO" if period_num >= 4 else f"P{period_num}"
             rows.append(
                 f'<tr>'
                 f'<td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;font-family:monospace;font-size:12px;color:#475569;white-space:nowrap;">'
-                f'P{t.get("period", 1)} {escape(str(t.get("timestamp", "")))}</td>'
+                f'{period_label} {escape(str(t.get("timestamp", "")))}</td>'
                 f'<td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;font-family:monospace;font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;">'
                 f'{f_run}-{a_run}</td>'
                 f'<td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap;">'

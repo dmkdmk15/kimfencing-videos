@@ -299,6 +299,7 @@ def create_app(
         visual_identifier: Optional[str] = Form(None),
         tournament_event: str = Form(...),
         final_score: Optional[str] = Form(None),
+        score_progression: Optional[str] = Form(None),
         bout_date: Optional[str] = Form(None),
         files: list[UploadFile] = File(...),
         user: dict[str, Any] = Depends(require_family_user),
@@ -316,6 +317,7 @@ def create_app(
             visual_identifier=visual_identifier,
             tournament_event=tournament_event,
             final_score=final_score,
+            score_progression=score_progression,
             bout_date=bout_date,
         )
         job = current_repo.create_job(

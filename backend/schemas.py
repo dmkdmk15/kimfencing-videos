@@ -294,6 +294,7 @@ class BoutMetadataInput(BaseModel):
     visual_identifier: Optional[str] = Field(default=None, max_length=240)
     tournament_event: str = Field(min_length=1, max_length=160)
     final_score: Optional[str] = Field(default=None, max_length=120)
+    score_progression: Optional[str] = Field(default=None, max_length=400)
     bout_date: Optional[str] = Field(default=None, max_length=20)
 
 

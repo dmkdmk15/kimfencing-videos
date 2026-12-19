@@ -133,10 +133,22 @@ class GeminiFencingService:
         opponent_name = metadata["opponent_name"]
         opp_hand = metadata.get("opponent_handedness", "Right")
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
+        progression = (metadata.get("score_progression") or "").strip()
+        progression_instruction = (
+            f"GROUND-TRUTH SCORE PROGRESSION ({fencer_name}'s score first): {progression}. "
+            f"Map your logged touches 1-to-1 to this exact sequence of scoring touches: match the exact total number "
+            f"of touches, set score_before to the running score immediately before each touch, and set result to "
+            f"touch_for whenever {fencer_name}'s score increments or touch_against whenever {opponent_name}'s score "
+            f"increments. Treat this progression as authoritative truth for who scored each point, even if the scoring "
+            f"box or referee call is partially obscured. "
+            if progression
+            else ""
+        )
         return (
             f"You are an expert foil fencing tactical analyst. Analyze both the visual action AND the audio track "
             f"of the uploaded bout video(s) for {fencer_name} (user-indicated starting side: {side}, {visual_id}) against "
             f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
+            f"{progression_instruction}"
             f"FENCER IDENTIFICATION (SOFT SIDE HINT): Treat the user-entered starting side ({side}) as a SOFT signal, "
             f"not a hard rule—users occasionally mis-enter Left vs. Right. Always cross-check stronger visual and contextual "
             f"signals first: (1) the last name printed on the back of the lamé, (2) camera perspective (family videos are "
@@ -150,6 +162,10 @@ class GeminiFencingService:
             f"Factor in audible strip-side coaching (e.g., coach affirmations that an action was the right idea, tactical cues between touches) "
             f"and referee verbal calls/buzzers to confirm right-of-way and identify cases where {fencer_name} made the right tactical read "
             f"or where the referee may have missed a call (note disputed/borderline ref calls in action_summary rather than blaming tactics). "
+            f"PRIORITY OVERTIME (PRIO): If a DE bout goes to a 1-minute sudden-death Priority round after Period 3, log any touch(es) "
+            f"from that overtime period with period: 4, and explicitly evaluate what worked or broke down under sudden-death priority pressure "
+            f"(tempo control, distance management, nerves, protecting vs. forcing initiative) in bout_summary, what_worked, tactical_mistakes, "
+            f"execution_errors, and for_next_time. "
             f"Flag any touch where the scoring box light, fast blade contact, or referee call was obscured or disputed by setting needs_verification: true."
         )
 
@@ -226,7 +242,9 @@ class GeminiFencingService:
                         f"Fencer Side at Start: {metadata.get('fencer_side', 'Left')} | "
                         f"Visual Identifier: {metadata.get('visual_identifier') or 'N/A'}\n"
                         f"Opponent: {metadata.get('opponent_name')} ({metadata.get('opponent_handedness', 'Right')}-handed)\n"
-                        f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}"
+                        f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}\n"
+                        f"Provided Touch-by-Touch Score Progression ({metadata.get('fencer_name')}'s score first): "
+                        f"{(metadata.get('score_progression') or '').strip() or 'Not provided'}"
                         f"{focus_context}\n\n"
                         "Instructions: Analyze both the video and audio track of all uploaded period clips sequentially "
                         "(including referee calls, scoring-box buzzers, and audible strip-side coach affirmations or cues). "

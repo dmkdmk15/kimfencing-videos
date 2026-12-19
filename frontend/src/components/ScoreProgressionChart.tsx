@@ -190,10 +190,12 @@ export function ScoreProgressionChart({
                 <text
                   x={x + 4}
                   y={padTop + 10}
-                  className="fill-slate-500 font-mono font-semibold"
+                  className={`font-mono font-semibold ${
+                    pt.touch.period >= 4 ? "fill-amber-600" : "fill-slate-500"
+                  }`}
                   fontSize="10"
                 >
-                  P{pt.touch.period}
+                  {pt.touch.period >= 4 ? "PRIO" : `P${pt.touch.period}`}
                 </text>
               </g>
             );
@@ -303,7 +305,9 @@ export function ScoreProgressionChart({
         >
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono font-bold text-slate-900">
-              #{activePoint.index} · P{activePoint.touch.period} {activePoint.touch.timestamp}
+              #{activePoint.index} ·{" "}
+              {activePoint.touch.period >= 4 ? "PRIO" : `P${activePoint.touch.period}`}{" "}
+              {activePoint.touch.timestamp}
             </span>
             <span
               className={`font-mono font-bold px-1.5 py-0.5 rounded ${

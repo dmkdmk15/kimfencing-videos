@@ -112,6 +112,7 @@ export async function uploadLocalBoutVideos(
   if (metadata.visual_identifier) form.append("visual_identifier", metadata.visual_identifier);
   form.append("tournament_event", metadata.tournament_event);
   if (metadata.final_score) form.append("final_score", metadata.final_score);
+  if (metadata.score_progression) form.append("score_progression", metadata.score_progression);
   if (metadata.bout_date) form.append("bout_date", metadata.bout_date);
   for (const file of files) {
     form.append("files", file);

@@ -41,7 +41,7 @@ import {
 
 const EVENT_TYPES = ["Y10", "Y12", "Y14", "CDT", "JNR", "SNR"] as const;
 const ROUNDS = [
-  "Pools",
+  "Pool",
   "T256",
   "T128",
   "T64",
@@ -64,6 +64,8 @@ function parseTournamentEvent(raw: string): {
   for (const part of parts) {
     if (!eventType && (EVENT_TYPES as readonly string[]).includes(part.toUpperCase())) {
       eventType = part.toUpperCase();
+    } else if (!round && part.toLowerCase() === "pools") {
+      round = "Pool";
     } else if (!round && (ROUNDS as readonly string[]).some((r) => r.toLowerCase() === part.toLowerCase())) {
       round = (ROUNDS as readonly string[]).find((r) => r.toLowerCase() === part.toLowerCase()) || part;
     } else {
@@ -73,7 +75,7 @@ function parseTournamentEvent(raw: string): {
   return {
     tournamentName: remaining.join(" · ") || raw.trim(),
     eventType: eventType || "Y14",
-    round: round || "Pools",
+    round: round || "Pool",
   };
 }
 
@@ -141,7 +143,7 @@ export function BoutLibraryTab({
   const [editSide, setEditSide] = useState<"Left" | "Right">("Left");
   const [editTournamentName, setEditTournamentName] = useState<string>("");
   const [editEventType, setEditEventType] = useState<string>("Y14");
-  const [editRound, setEditRound] = useState<string>("Pools");
+  const [editRound, setEditRound] = useState<string>("Pool");
   const [editDate, setEditDate] = useState<string>("");
   const [editScore, setEditScore] = useState<string>("");
 
@@ -578,7 +580,7 @@ export function BoutLibraryTab({
                         type="text"
                         value={editScore}
                         onChange={(e) => setEditScore(e.target.value)}
-                        placeholder={editRound === "Pools" ? "e.g., 5-3" : "e.g., 15-11"}
+                        placeholder={editRound === "Pool" ? "e.g., 5-3" : "e.g., 15-11"}
                         aria-invalid={Boolean(editScoreError)}
                         className={`w-full min-h-[40px] rounded-xl border bg-white px-3 text-sm font-mono focus:outline-none focus:ring-2 ${
                           editScoreError
@@ -1126,7 +1128,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-xs font-bold bg-slate-900 text-white px-2 py-0.5 rounded">
-            P{touch.period} · {touch.timestamp}
+            {touch.period >= 4 ? "PRIO" : `P${touch.period}`} · {touch.timestamp}
           </span>
           {touch.score_before ? (
             <span className="font-mono text-xs text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">

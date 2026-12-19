@@ -132,6 +132,7 @@ export interface BoutMetadataPayload {
   visual_identifier: string;
   tournament_event: string;
   final_score: string;
+  score_progression?: string;
   bout_date: string;
 }
 
