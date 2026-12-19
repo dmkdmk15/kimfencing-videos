@@ -460,7 +460,7 @@ export function SubmitQueueTab({
             </select>
 
             {showAddOpponent ? (
-              <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row gap-2">
+              <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center gap-2.5">
                 <input
                   type="text"
                   value={newOppName}
@@ -468,14 +468,40 @@ export function SubmitQueueTab({
                   placeholder="Opponent full name"
                   className="flex-1 min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
                 />
-                <select
-                  value={newOppHand}
-                  onChange={(e) => setNewOppHand(e.target.value === "Left" ? "Left" : "Right")}
-                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
+                <div
+                  role="radiogroup"
+                  aria-label="Opponent handedness"
+                  className="inline-flex items-center gap-2 shrink-0"
                 >
-                  <option value="Right">Right-Handed (RH)</option>
-                  <option value="Left">Left-Handed (LH)</option>
-                </select>
+                  {(
+                    [
+                      { value: "Right", label: "RH" },
+                      { value: "Left", label: "LH" },
+                    ] as const
+                  ).map((opt) => {
+                    const checked = newOppHand === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`min-h-[40px] px-3 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition select-none ${
+                          checked
+                            ? "border-slate-900 bg-white text-slate-900 shadow-xs"
+                            : "border-slate-300 bg-white/70 text-slate-600 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="new-opponent-hand"
+                          value={opt.value}
+                          checked={checked}
+                          onChange={() => setNewOppHand(opt.value)}
+                          className="accent-slate-900 w-3.5 h-3.5"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   disabled={savingOpponent}

@@ -47,10 +47,19 @@ def _resolve_sqlite_path(database_url: str, default_path: Path) -> Path:
     return Path(database_url)
 
 
-def _load_or_create_session_secret(data_dir: Path) -> str:
+def _load_or_create_session_secret(data_dir: Path, google_client_secret: str = "") -> str:
     env_secret = os.environ.get("SESSION_SECRET_KEY", "").strip()
     if env_secret:
         return env_secret
+    if google_client_secret:
+        import hashlib
+        import hmac
+
+        return hmac.new(
+            b"kimfencing-session-secret-v1",
+            google_client_secret.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
     data_dir.mkdir(parents=True, exist_ok=True)
     secret_file = data_dir / ".session_secret"
     if secret_file.is_file():
@@ -80,7 +89,7 @@ class Settings:
     temp_storage_dir: Path
     session_secret_key: str
     default_fencers: list[str] = field(default_factory=list)
-    session_ttl_seconds: int = 60 * 60 * 24 * 14  # 14 days
+    session_ttl_seconds: int = 60 * 60 * 24 * 90  # 90 days
     oauth_state_ttl_seconds: int = 600
     cookie_secure_override: Optional[bool] = None
     gcs_bucket: str = ""
@@ -116,7 +125,8 @@ class Settings:
 
         data_dir = db_path.parent if str(db_path) != ":memory:" else (root_dir / "data")
         temp_storage_dir = Path(os.environ.get("TEMP_STORAGE_DIR", "/tmp/kimfencing_media"))
-        session_secret = _load_or_create_session_secret(data_dir)
+        google_client_secret = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+        session_secret = _load_or_create_session_secret(data_dir, google_client_secret)
 
         raw_fencers = os.environ.get("DEFAULT_FENCERS", "Rylie Kim,Natalie Kim")
         default_fencers = [f.strip() for f in raw_fencers.split(",") if f.strip()]
