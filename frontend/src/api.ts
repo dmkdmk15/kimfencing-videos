@@ -148,7 +148,7 @@ export async function uploadLocalBoutVideos(
               } catch {
                 // Ignore parse error
               }
-              throw new ApiError(msg, resp.status);
+              throw new ApiError(resp.status, msg);
             }
             lastErr = null;
             break;
