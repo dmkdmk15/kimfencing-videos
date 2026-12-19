@@ -230,6 +230,7 @@ export function App() {
         {activeTab === "library" ? (
           <BoutLibraryTab
             fencers={fencers}
+            userEmail={user.email}
             selectedBoutId={selectedBoutId}
             onSelectBout={setSelectedBoutId}
             onOpenOpponent={handleOpenOpponent}
@@ -242,6 +243,7 @@ export function App() {
         {activeTab === "dossiers" ? (
           <OpponentDossiersTab
             opponents={opponents}
+            userEmail={user.email}
             selectedOpponentId={selectedOpponentId}
             onSelectOpponent={setSelectedOpponentId}
             onOpenBout={handleOpenBout}

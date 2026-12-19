@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Loader2,
+  Mail,
   RefreshCw,
   Search,
   Target,
@@ -13,6 +14,7 @@ import { formatEnumLabel, type OpponentScoutingCard, type OpponentSummary } from
 
 interface OpponentDossiersTabProps {
   opponents: OpponentSummary[];
+  userEmail: string;
   selectedOpponentId: number | null;
   onSelectOpponent: (opponentId: number | null) => void;
   onOpenBout: (boutId: string) => void;
@@ -64,6 +66,7 @@ function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
 
 export function OpponentDossiersTab({
   opponents,
+  userEmail,
   selectedOpponentId,
   onSelectOpponent,
   onOpenBout,
@@ -148,7 +151,16 @@ export function OpponentDossiersTab({
           </button>
 
           {card ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`mailto:${encodeURIComponent(userEmail)}?subject=${encodeURIComponent(
+                  `Scouting Report: ${card.opponent.name} (${card.opponent.handedness}-Handed Foil)`
+                )}&body=${encodeURIComponent(formatScoutingCardForClipboard(card))}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                <Mail className="w-3.5 h-3.5 text-slate-600" />
+                Email Report
+              </a>
               <button
                 type="button"
                 disabled={resynthesizing || card.bouts.length === 0}

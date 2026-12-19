@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  Mail,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -33,10 +34,48 @@ import {
 
 interface BoutLibraryTabProps {
   fencers: Fencer[];
+  userEmail: string;
   selectedBoutId: string | null;
   onSelectBout: (boutId: string | null) => void;
   onOpenOpponent: (opponentId: number) => void;
   onDataChanged: () => Promise<void>;
+}
+
+function formatBoutReportForEmail(bout: BoutDetail): string {
+  const scoreLabel = bout.final_score || `${bout.touches_for}-${bout.touches_against}`;
+  const outcomeLabel = bout.outcome === "W" ? "WIN" : bout.outcome === "L" ? "LOSS" : "";
+  const lines: string[] = [
+    `BOUT REPORT: ${bout.fencer_name} vs. ${bout.opponent_name} (${bout.opponent_handedness}-Handed)`,
+    `${bout.tournament_event} · ${bout.bout_date}${scoreLabel ? ` · ${scoreLabel}` : ""}${outcomeLabel ? ` (${outcomeLabel})` : ""}`,
+    "",
+    "EXECUTIVE SUMMARY:",
+    bout.bout_summary,
+  ];
+  if (bout.key_turning_points && bout.key_turning_points.length > 0) {
+    lines.push("", "KEY TOUCHES:");
+    bout.key_turning_points.forEach((item) => lines.push(`- ${item}`));
+  }
+  if (bout.for_next_time && bout.for_next_time.length > 0) {
+    lines.push("", "FOR NEXT TIME:");
+    bout.for_next_time.forEach((item) => lines.push(`- ${item}`));
+  }
+  if (bout.what_worked.length > 0) {
+    lines.push("", "WHAT WORKED:");
+    bout.what_worked.forEach((item) => lines.push(`- ${item}`));
+  }
+  if (bout.opponent_adjustments.length > 0) {
+    lines.push("", "OPPONENT ADJUSTMENTS:");
+    bout.opponent_adjustments.forEach((item) => lines.push(`- ${item}`));
+  }
+  if (bout.tactical_mistakes.length > 0) {
+    lines.push("", "TACTICAL MISTAKES:");
+    bout.tactical_mistakes.forEach((item) => lines.push(`- ${item}`));
+  }
+  if (bout.execution_errors.length > 0) {
+    lines.push("", "EXECUTION ERRORS:");
+    bout.execution_errors.forEach((item) => lines.push(`- ${item}`));
+  }
+  return lines.join("\n");
 }
 
 function isPoolEvent(tournamentEvent: string): boolean {
@@ -45,6 +84,7 @@ function isPoolEvent(tournamentEvent: string): boolean {
 
 export function BoutLibraryTab({
   fencers,
+  userEmail,
   selectedBoutId,
   onSelectBout,
   onOpenOpponent,
@@ -195,6 +235,15 @@ export function BoutLibraryTab({
 
           {boutDetail ? (
             <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`mailto:${encodeURIComponent(userEmail)}?subject=${encodeURIComponent(
+                  `Bout Report: ${boutDetail.fencer_name} vs. ${boutDetail.opponent_name} (${boutDetail.tournament_event})`
+                )}&body=${encodeURIComponent(formatBoutReportForEmail(boutDetail))}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                <Mail className="w-3.5 h-3.5 text-slate-600" />
+                Email Report
+              </a>
               <button
                 type="button"
                 onClick={() => onOpenOpponent(boutDetail.opponent_id)}
