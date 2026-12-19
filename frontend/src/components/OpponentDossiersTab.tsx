@@ -5,11 +5,10 @@ import {
   Copy,
   Loader2,
   Mail,
-  RefreshCw,
   Search,
   Target,
 } from "lucide-react";
-import { getOpponentScoutingCard, resynthesizeOpponentDossier } from "../api";
+import { getOpponentScoutingCard } from "../api";
 import { formatEnumLabel, type OpponentScoutingCard, type OpponentSummary } from "../types";
 
 interface OpponentDossiersTabProps {
@@ -19,6 +18,17 @@ interface OpponentDossiersTabProps {
   onSelectOpponent: (opponentId: number | null) => void;
   onOpenBout: (boutId: string) => void;
   onRefreshOpponents: () => Promise<void>;
+}
+
+function parseOpponentName(fullName: string): { last: string; firstMiddle: string; display: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    const single = parts[0] ?? fullName.trim();
+    return { last: single, firstMiddle: "", display: single };
+  }
+  const last = parts[parts.length - 1];
+  const firstMiddle = parts.slice(0, -1).join(" ");
+  return { last, firstMiddle, display: `${last}, ${firstMiddle}` };
 }
 
 function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
@@ -70,21 +80,34 @@ export function OpponentDossiersTab({
   selectedOpponentId,
   onSelectOpponent,
   onOpenBout,
-  onRefreshOpponents,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [handednessFilter, setHandednessFilter] = useState<"" | "Right" | "Left">("");
   const [card, setCard] = useState<OpponentScoutingCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [resynthesizing, setResynthesizing] = useState(false);
 
   const filteredOpponents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return opponents.filter((opp) => {
-      if (q && !opp.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [opponents, searchQuery]);
+    return opponents
+      .filter((opp) => {
+        if (handednessFilter && opp.handedness !== handednessFilter) return false;
+        if (q) {
+          const parsed = parseOpponentName(opp.name);
+          const matchesRaw = opp.name.toLowerCase().includes(q);
+          const matchesFormatted = parsed.display.toLowerCase().includes(q);
+          if (!matchesRaw && !matchesFormatted) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const pa = parseOpponentName(a.name);
+        const pb = parseOpponentName(b.name);
+        const lastCmp = pa.last.localeCompare(pb.last, undefined, { sensitivity: "base" });
+        if (lastCmp !== 0) return lastCmp;
+        return pa.firstMiddle.localeCompare(pb.firstMiddle, undefined, { sensitivity: "base" });
+      });
+  }, [opponents, searchQuery, handednessFilter]);
 
   useEffect(() => {
     if (!selectedOpponentId) {
@@ -126,18 +149,6 @@ export function OpponentDossiersTab({
     }
   }
 
-  async function handleResynthesize() {
-    if (!card) return;
-    setResynthesizing(true);
-    try {
-      const updated = await resynthesizeOpponentDossier(card.opponent.id);
-      setCard(updated);
-      await onRefreshOpponents();
-    } finally {
-      setResynthesizing(false);
-    }
-  }
-
   if (selectedOpponentId) {
     return (
       <div className="space-y-4">
@@ -163,24 +174,11 @@ export function OpponentDossiersTab({
               </a>
               <button
                 type="button"
-                disabled={resynthesizing || card.bouts.length === 0}
-                onClick={() => void handleResynthesize()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {resynthesizing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-3.5 h-3.5" />
-                )}
-                Refresh Report
-              </button>
-              <button
-                type="button"
                 onClick={() => void handleCopyCard()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? "Copied!" : "Copy Scouting Report"}
+                {copied ? "Copied!" : "Copy Report"}
               </button>
             </div>
           ) : null}
@@ -225,7 +223,7 @@ export function OpponentDossiersTab({
                 </p>
               ) : (
                 <p className="mt-3 text-sm text-slate-500">
-                  No scouting report synthesized yet. Click &ldquo;Refresh Report&rdquo; once a bout is logged.
+                  No scouting report synthesized yet. It will generate automatically once a bout against this opponent is analyzed.
                 </p>
               )}
             </header>
@@ -334,7 +332,8 @@ export function OpponentDossiersTab({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="font-mono text-xs font-semibold text-slate-700">
-                        {bout.final_score || `${bout.touches_for}-${bout.touches_against}`}
+                        {(bout.final_score ? bout.final_score.split(";")[0].trim() : "") ||
+                          `${bout.touches_for}-${bout.touches_against}`}
                       </span>
                       {bout.outcome ? (
                         <span
@@ -361,15 +360,42 @@ export function OpponentDossiersTab({
   return (
     <div className="space-y-4">
       <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search opponent directory by name..."
-            className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
-          />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search opponent directory by name..."
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
+            />
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
+            {(
+              [
+                { value: "", label: "All" },
+                { value: "Right", label: "RH" },
+                { value: "Left", label: "LH" },
+              ] as const
+            ).map((opt) => {
+              const active = handednessFilter === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setHandednessFilter(opt.value)}
+                  className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold transition ${
+                    active
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -388,7 +414,9 @@ export function OpponentDossiersTab({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{opp.name}</h3>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {parseOpponentName(opp.name).display}
+                  </h3>
                   <p className="text-xs text-slate-500">
                     {opp.handedness}-Handed · {opp.bouts_count} bout(s)
                     {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}

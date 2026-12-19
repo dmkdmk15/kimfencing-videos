@@ -68,7 +68,11 @@ function getStepIndex(status: JobStatus): number {
 }
 
 function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function GooglePhotosPinwheel({ className = "w-5 h-5" }: { className?: string }) {
@@ -787,32 +791,22 @@ export function SubmitQueueTab({
         </div>
       </section>
 
-      {/* Right: Analysis Queue (no subtitle) */}
+      {/* Right: Video Analysis Queue (no subtitle) */}
       <section className="lg:col-span-5 bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col">
         <div className="flex items-center justify-between gap-2 mb-4 shrink-0">
           <h2 className="text-lg font-bold tracking-tight text-slate-900">
-            Analysis Queue
+            Video Analysis Queue
           </h2>
-          <div className="flex items-center gap-1.5">
-            {jobs.some((j) => j.status === "complete") ? (
-              <button
-                type="button"
-                disabled={clearingCompleted}
-                onClick={() => void handleClearCompleted()}
-                className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 transition"
-              >
-                {clearingCompleted ? "Clearing..." : "Clear Completed"}
-              </button>
-            ) : null}
+          {jobs.some((j) => j.status === "complete") ? (
             <button
               type="button"
-              onClick={() => void onRefreshJobs()}
-              title="Refresh queue"
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              disabled={clearingCompleted}
+              onClick={() => void handleClearCompleted()}
+              className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 transition"
             >
-              <RefreshCw className="w-4 h-4" />
+              {clearingCompleted ? "Clearing..." : "Clear Completed"}
             </button>
-          </div>
+          ) : null}
         </div>
 
         {jobs.length === 0 ? (

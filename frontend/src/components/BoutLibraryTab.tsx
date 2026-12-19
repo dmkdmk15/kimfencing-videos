@@ -23,6 +23,7 @@ import {
   patchTouch,
   resynthesizeBoutDossier,
 } from "../api";
+import { ScoreProgressionChart } from "./ScoreProgressionChart";
 import {
   formatEnumLabel,
   HABIT_TAG_OPTIONS,
@@ -72,6 +73,19 @@ function parseTournamentEvent(raw: string): {
     eventType: eventType || "Y14",
     round: round || "Pools",
   };
+}
+
+function splitFinalScore(raw?: string | null): { mainScore: string; periodScores: string } {
+  const cleaned = (raw ?? "").trim();
+  if (!cleaned) return { mainScore: "", periodScores: "" };
+  const idx = cleaned.indexOf(";");
+  if (idx === -1) return { mainScore: cleaned, periodScores: "" };
+  const mainScore = cleaned.slice(0, idx).trim();
+  const periodScores = cleaned
+    .slice(idx + 1)
+    .trim()
+    .replace(/\s*,\s*/g, " · ");
+  return { mainScore, periodScores };
 }
 
 interface BoutLibraryTabProps {
@@ -300,10 +314,16 @@ export function BoutLibraryTab({
     }
   }
 
-  async function handleDeleteBout(boutId: string, label: string) {
-    if (!window.confirm(`Delete bout report "${label}"? This cannot be undone.`)) {
-      return;
-    }
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{ id: string; label: string } | null>(null);
+
+  function requestDeleteBout(boutId: string, label: string) {
+    setConfirmDeleteTarget({ id: boutId, label });
+  }
+
+  async function confirmDeleteBout() {
+    if (!confirmDeleteTarget) return;
+    const { id: boutId } = confirmDeleteTarget;
+    setConfirmDeleteTarget(null);
     setDeletingBoutId(boutId);
     try {
       await deleteBout(boutId);
@@ -317,10 +337,45 @@ export function BoutLibraryTab({
     }
   }
 
+  const deleteConfirmModal = confirmDeleteTarget ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
+      onClick={() => setConfirmDeleteTarget(null)}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="space-y-1.5">
+          <h3 className="text-base font-bold text-slate-900">Delete Bout Report?</h3>
+          <p className="text-sm text-slate-600">
+            Are you sure you want to delete <span className="font-semibold text-slate-900">{confirmDeleteTarget.label}</span>? This cannot be undone.
+          </p>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteTarget(null)}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirmDeleteBout()}
+            className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+          >
+            Delete Bout
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (selectedBoutId) {
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => onSelectBout(null)}
@@ -346,30 +401,13 @@ export function BoutLibraryTab({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <UserCheck className="w-4 h-4 text-sky-700" />
-                Scouting Report
-              </button>
-              <button
-                type="button"
-                disabled={resynthesizing}
-                onClick={() => void handleResynthesize()}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition ${
-                  editedSinceSync
-                    ? "bg-amber-600 hover:bg-amber-700"
-                    : "bg-slate-900 hover:bg-slate-800"
-                } disabled:opacity-60`}
-              >
-                {resynthesizing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-3.5 h-3.5" />
-                )}
-                Update Scouting Report
+                Go to Scouting Report
               </button>
               <button
                 type="button"
                 disabled={deletingBoutId === boutDetail.id}
                 onClick={() =>
-                  void handleDeleteBout(
+                  requestDeleteBout(
                     boutDetail.id,
                     `${boutDetail.fencer_name} vs. ${boutDetail.opponent_name}`
                   )
@@ -591,24 +629,48 @@ export function BoutLibraryTab({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
-                    {boutDetail.final_score ? (
-                      <span className="font-mono text-lg font-bold bg-slate-100 text-slate-900 px-3 py-1.5 rounded-xl">
-                        {boutDetail.final_score}
-                      </span>
-                    ) : null}
-                    {boutDetail.outcome ? (
-                      <span
-                        className={`font-mono text-sm font-bold px-3 py-1.5 rounded-xl ${
-                          boutDetail.outcome === "W"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-rose-100 text-rose-800"
-                        }`}
-                      >
-                        {boutDetail.outcome === "W" ? "WIN" : "LOSS"} ({boutDetail.touches_for}-{boutDetail.touches_against})
-                      </span>
-                    ) : null}
-                  </div>
+                  {(() => {
+                    const { mainScore, periodScores } = splitFinalScore(boutDetail.final_score);
+                    const touchScore = `${boutDetail.touches_for}-${boutDetail.touches_against}`;
+                    const showSeparateScore = Boolean(mainScore);
+                    const outcomeLabel =
+                      boutDetail.outcome === "W"
+                        ? showSeparateScore
+                          ? "WIN"
+                          : `WIN (${touchScore})`
+                        : boutDetail.outcome === "L"
+                        ? showSeparateScore
+                          ? "LOSS"
+                          : `LOSS (${touchScore})`
+                        : "";
+                    return (
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center gap-2">
+                          {showSeparateScore ? (
+                            <span className="font-mono text-lg font-bold bg-slate-100 text-slate-900 px-3 py-1 rounded-xl">
+                              {mainScore}
+                            </span>
+                          ) : null}
+                          {outcomeLabel ? (
+                            <span
+                              className={`font-mono text-sm font-bold px-3 py-1.5 rounded-xl ${
+                                boutDetail.outcome === "W"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {outcomeLabel}
+                            </span>
+                          ) : null}
+                        </div>
+                        {periodScores ? (
+                          <span className="font-mono text-xs text-slate-500">
+                            {periodScores}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -619,20 +681,13 @@ export function BoutLibraryTab({
                 <p className="text-sm leading-relaxed text-slate-800">{boutDetail.bout_summary}</p>
               </div>
 
-              {/* Key Touches */}
-              {boutDetail.key_turning_points && boutDetail.key_turning_points.length > 0 ? (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900 mb-2">
-                    Key Touches
-                  </h3>
-                  <ul className="space-y-2 text-sm text-slate-800 list-disc pl-4">
-                    {boutDetail.key_turning_points.map((item, i) => (
-                      <li key={i} className="leading-relaxed">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {/* Score Progression Chart (replaces Key Touches) */}
+              {boutDetail.touches && boutDetail.touches.length > 0 ? (
+                <ScoreProgressionChart
+                  fencerName={boutDetail.fencer_name}
+                  opponentName={boutDetail.opponent_name}
+                  touches={boutDetail.touches}
+                />
               ) : null}
 
               {/* For Next Time */}
@@ -714,13 +769,13 @@ export function BoutLibraryTab({
 
             {/* Collapsible Touch-by-Touch Editable Log (hidden by default) */}
             <section className="bg-white border border-strip-hairline rounded-2xl shadow-sm overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowTouchLog((v) => !v)}
-                className="w-full px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50/70 transition"
-              >
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
+              <div className="w-full px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowTouchLog((v) => !v)}
+                  className="flex-1 min-w-[200px] text-left group"
+                >
+                  <h3 className="text-base font-bold text-slate-900 group-hover:text-slate-700 transition">
                     Touch-by-Touch Log ({boutDetail.touches.length})
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -728,15 +783,36 @@ export function BoutLibraryTab({
                       ? "Edit result, habit, error type, summary, or verification flag inline."
                       : "Click to expand individual touches and inline editor."}
                   </p>
-                </div>
-                <div className="flex items-center gap-2">
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
                   {boutDetail.verification_count > 0 ? (
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
                       <AlertTriangle className="w-3.5 h-3.5" />
                       {boutDetail.verification_count} flagged for review
                     </span>
                   ) : null}
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                  <button
+                    type="button"
+                    disabled={resynthesizing}
+                    onClick={() => void handleResynthesize()}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
+                      editedSinceSync
+                        ? "bg-amber-600 hover:bg-amber-700"
+                        : "bg-slate-900 hover:bg-slate-800"
+                    } disabled:opacity-60`}
+                  >
+                    {resynthesizing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Update Scouting Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTouchLog((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                  >
                     {showTouchLog ? (
                       <>
                         Hide <ChevronUp className="w-3.5 h-3.5" />
@@ -746,9 +822,9 @@ export function BoutLibraryTab({
                         Expand <ChevronDown className="w-3.5 h-3.5" />
                       </>
                     )}
-                  </span>
+                  </button>
                 </div>
-              </button>
+              </div>
 
               {showTouchLog ? (
                 <div className="px-5 pb-5 sm:px-6 sm:pb-6 pt-1 space-y-3 border-t border-slate-100">
@@ -765,6 +841,7 @@ export function BoutLibraryTab({
             </section>
           </>
         )}
+        {deleteConfirmModal}
       </div>
     );
   }
@@ -938,24 +1015,36 @@ export function BoutLibraryTab({
                     {bout.fencer_name} vs. {bout.opponent_name}
                   </h3>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {bout.final_score ? (
-                    <span className="font-mono text-xs font-bold bg-slate-100 px-2.5 py-1 rounded-lg text-slate-900">
-                      {bout.final_score}
-                    </span>
-                  ) : null}
-                  {bout.outcome ? (
-                    <span
-                      className={`font-mono text-xs font-bold px-2 py-1 rounded-lg ${
-                        bout.outcome === "W"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-rose-100 text-rose-800"
-                      }`}
-                    >
-                      {bout.outcome}
-                    </span>
-                  ) : null}
-                </div>
+                {(() => {
+                  const { mainScore, periodScores } = splitFinalScore(bout.final_score);
+                  return (
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <div className="flex items-center gap-1.5">
+                        {mainScore ? (
+                          <span className="font-mono text-xs font-bold bg-slate-100 px-2.5 py-1 rounded-lg text-slate-900">
+                            {mainScore}
+                          </span>
+                        ) : null}
+                        {bout.outcome ? (
+                          <span
+                            className={`font-mono text-xs font-bold px-2 py-1 rounded-lg ${
+                              bout.outcome === "W"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-800"
+                            }`}
+                          >
+                            {bout.outcome}
+                          </span>
+                        ) : null}
+                      </div>
+                      {periodScores ? (
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {periodScores}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })()}
               </div>
 
               <p className="text-sm text-slate-600 line-clamp-2">{bout.bout_summary}</p>
@@ -977,7 +1066,7 @@ export function BoutLibraryTab({
                   disabled={deletingBoutId === bout.id}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void handleDeleteBout(
+                    requestDeleteBout(
                       bout.id,
                       `${bout.fencer_name} vs. ${bout.opponent_name}`
                     );
@@ -993,6 +1082,7 @@ export function BoutLibraryTab({
           ))}
         </div>
       )}
+      {deleteConfirmModal}
     </div>
   );
 }
