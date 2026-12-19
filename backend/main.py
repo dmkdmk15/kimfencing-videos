@@ -22,6 +22,7 @@ from backend.config import Settings
 from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingRepository
 from backend.schemas import (
     BoutMetadataInput,
+    BoutMetadataPatchInput,
     FencerCreateInput,
     OpponentCreateInput,
     TouchPatchInput,
@@ -459,6 +460,19 @@ def create_app(
         if not bout:
             raise HTTPException(status_code=404, detail="Bout not found.")
         return {"bout": bout}
+
+    @app.patch("/api/bouts/{bout_id}")
+    async def patch_bout_metadata(
+        bout_id: str,
+        payload: BoutMetadataPatchInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        updates = payload.model_dump(exclude_unset=True)
+        updated = current_repo.update_bout_metadata(bout_id, updates)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        return {"bout": updated}
 
     @app.patch("/api/bouts/{bout_id}/touches/{touch_id}")
     async def patch_touch(

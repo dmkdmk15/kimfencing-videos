@@ -7,16 +7,19 @@ import {
   ChevronUp,
   Loader2,
   Mail,
+  Pencil,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
   UserCheck,
+  X,
 } from "lucide-react";
 import {
   deleteBout,
   getBoutDetail,
   listBouts,
+  patchBoutMetadata,
   patchTouch,
   resynthesizeBoutDossier,
 } from "../api";
@@ -28,12 +31,52 @@ import {
   type ErrorType,
   type Fencer,
   type HabitTag,
+  type OpponentSummary,
   type TouchRecord,
   type TouchResult,
 } from "../types";
 
+const EVENT_TYPES = ["Y10", "Y12", "Y14", "CDT", "JNR", "SNR"] as const;
+const ROUNDS = [
+  "Pools",
+  "T256",
+  "T128",
+  "T64",
+  "T32",
+  "T16",
+  "T8",
+  "T4",
+  "Final",
+] as const;
+
+function parseTournamentEvent(raw: string): {
+  tournamentName: string;
+  eventType: string;
+  round: string;
+} {
+  const parts = raw.split("·").map((p) => p.trim()).filter(Boolean);
+  let eventType = "";
+  let round = "";
+  const remaining: string[] = [];
+  for (const part of parts) {
+    if (!eventType && (EVENT_TYPES as readonly string[]).includes(part.toUpperCase())) {
+      eventType = part.toUpperCase();
+    } else if (!round && (ROUNDS as readonly string[]).some((r) => r.toLowerCase() === part.toLowerCase())) {
+      round = (ROUNDS as readonly string[]).find((r) => r.toLowerCase() === part.toLowerCase()) || part;
+    } else {
+      remaining.push(part);
+    }
+  }
+  return {
+    tournamentName: remaining.join(" · ") || raw.trim(),
+    eventType: eventType || "Y14",
+    round: round || "Pools",
+  };
+}
+
 interface BoutLibraryTabProps {
   fencers: Fencer[];
+  opponents: OpponentSummary[];
   userEmail: string;
   selectedBoutId: string | null;
   onSelectBout: (boutId: string | null) => void;
@@ -84,6 +127,7 @@ function isPoolEvent(tournamentEvent: string): boolean {
 
 export function BoutLibraryTab({
   fencers,
+  opponents,
   userEmail,
   selectedBoutId,
   onSelectBout,
@@ -109,6 +153,19 @@ export function BoutLibraryTab({
   const [resynthesizing, setResynthesizing] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [showTouchLog, setShowTouchLog] = useState<boolean>(false);
+
+  // Inline metadata editing state
+  const [editingMeta, setEditingMeta] = useState<boolean>(false);
+  const [savingMeta, setSavingMeta] = useState<boolean>(false);
+  const [editFencer, setEditFencer] = useState<string>("");
+  const [editOpponent, setEditOpponent] = useState<string>("");
+  const [editOppHand, setEditOppHand] = useState<"Right" | "Left">("Right");
+  const [editSide, setEditSide] = useState<"Left" | "Right">("Left");
+  const [editTournamentName, setEditTournamentName] = useState<string>("");
+  const [editEventType, setEditEventType] = useState<string>("Y14");
+  const [editRound, setEditRound] = useState<string>("Pools");
+  const [editDate, setEditDate] = useState<string>("");
+  const [editScore, setEditScore] = useState<string>("");
 
   async function fetchBouts() {
     setLoadingList(true);
@@ -158,6 +215,7 @@ export function BoutLibraryTab({
     setEditedSinceSync(false);
     setStatusMessage(null);
     setShowTouchLog(false);
+    setEditingMeta(false);
     getBoutDetail(selectedBoutId)
       .then((detail) => {
         if (active) setBoutDetail(detail);
@@ -169,6 +227,44 @@ export function BoutLibraryTab({
       active = false;
     };
   }, [selectedBoutId]);
+
+  function openEditMetadata(bout: BoutDetail) {
+    const parsed = parseTournamentEvent(bout.tournament_event);
+    setEditFencer(bout.fencer_name);
+    setEditOpponent(bout.opponent_name);
+    setEditOppHand(bout.opponent_handedness);
+    setEditSide(bout.fencer_side);
+    setEditTournamentName(parsed.tournamentName);
+    setEditEventType(parsed.eventType);
+    setEditRound(parsed.round);
+    setEditDate(bout.bout_date);
+    setEditScore(bout.final_score ?? "");
+    setEditingMeta(true);
+  }
+
+  async function handleSaveMetadata() {
+    if (!boutDetail) return;
+    if (!editTournamentName.trim() || !editOpponent.trim()) return;
+    setSavingMeta(true);
+    try {
+      const updated = await patchBoutMetadata(boutDetail.id, {
+        fencer_name: editFencer,
+        opponent_name: editOpponent.trim(),
+        opponent_handedness: editOppHand,
+        fencer_side: editSide,
+        tournament_event: `${editTournamentName.trim()} · ${editEventType} · ${editRound}`,
+        bout_date: editDate || boutDetail.bout_date,
+        final_score: editScore.trim(),
+      });
+      setBoutDetail(updated);
+      setEditingMeta(false);
+      setStatusMessage("Bout details updated.");
+      await fetchBouts();
+      await onDataChanged();
+    } finally {
+      setSavingMeta(false);
+    }
+  }
 
   async function handleTouchUpdate(
     touch: TouchRecord,
@@ -303,38 +399,218 @@ export function BoutLibraryTab({
           <>
             {/* Executive Summary Header */}
             <section className="bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    {boutDetail.tournament_event} · <span className="font-mono">{boutDetail.bout_date}</span>
-                  </p>
-                  <h2 className="text-xl font-bold tracking-tight text-slate-900 mt-1">
-                    {boutDetail.fencer_name} vs. {boutDetail.opponent_name}
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {boutDetail.fencer_name} on {boutDetail.fencer_side} · Opponent {boutDetail.opponent_handedness}-handed
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  {boutDetail.final_score ? (
-                    <span className="font-mono text-lg font-bold bg-slate-100 text-slate-900 px-3 py-1.5 rounded-xl">
-                      {boutDetail.final_score}
-                    </span>
-                  ) : null}
-                  {boutDetail.outcome ? (
-                    <span
-                      className={`font-mono text-sm font-bold px-3 py-1.5 rounded-xl ${
-                        boutDetail.outcome === "W"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-rose-100 text-rose-800"
-                      }`}
+              {editingMeta ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Edit Bout Details
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditingMeta(false)}
+                      className="p-1 text-slate-400 hover:text-slate-700"
+                      aria-label="Cancel editing"
                     >
-                      {boutDetail.outcome === "W" ? "WIN" : "LOSS"} ({boutDetail.touches_for}-{boutDetail.touches_against})
-                    </span>
-                  ) : null}
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Fencer
+                      </label>
+                      <select
+                        value={editFencer}
+                        onChange={(e) => setEditFencer(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      >
+                        {fencers.map((f) => (
+                          <option key={f.id} value={f.name}>
+                            {f.name}
+                          </option>
+                        ))}
+                        {!fencers.some((f) => f.name === editFencer) && editFencer ? (
+                          <option value={editFencer}>{editFencer}</option>
+                        ) : null}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Opponent
+                      </label>
+                      <select
+                        value={editOpponent}
+                        onChange={(e) => {
+                          const name = e.target.value;
+                          setEditOpponent(name);
+                          const matched = opponents.find((o) => o.name === name);
+                          if (matched) setEditOppHand(matched.handedness);
+                        }}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      >
+                        {opponents.map((o) => (
+                          <option key={o.id} value={o.name}>
+                            {o.name} ({o.handedness === "Left" ? "LH" : "RH"})
+                          </option>
+                        ))}
+                        {!opponents.some((o) => o.name === editOpponent) && editOpponent ? (
+                          <option value={editOpponent}>
+                            {editOpponent} ({editOppHand === "Left" ? "LH" : "RH"})
+                          </option>
+                        ) : null}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div className="sm:col-span-6">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Tournament Name
+                      </label>
+                      <input
+                        type="text"
+                        value={editTournamentName}
+                        onChange={(e) => setEditTournamentName(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Event Type
+                      </label>
+                      <select
+                        value={editEventType}
+                        onChange={(e) => setEditEventType(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 text-sm"
+                      >
+                        {EVENT_TYPES.map((ev) => (
+                          <option key={ev} value={ev}>
+                            {ev}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Round
+                      </label>
+                      <select
+                        value={editRound}
+                        onChange={(e) => setEditRound(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 text-sm"
+                      >
+                        {ROUNDS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Bout Date
+                      </label>
+                      <input
+                        type="date"
+                        value={editDate}
+                        onChange={(e) => setEditDate(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Fencer Side
+                      </label>
+                      <select
+                        value={editSide}
+                        onChange={(e) => setEditSide(e.target.value === "Right" ? "Right" : "Left")}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      >
+                        <option value="Left">Left</option>
+                        <option value="Right">Right</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Final Score
+                      </label>
+                      <input
+                        type="text"
+                        value={editScore}
+                        onChange={(e) => setEditScore(e.target.value)}
+                        placeholder="e.g., 15-11"
+                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingMeta(false)}
+                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingMeta}
+                      onClick={() => void handleSaveMetadata()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {savingMeta ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      Save Changes
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        {boutDetail.tournament_event} · <span className="font-mono">{boutDetail.bout_date}</span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openEditMetadata(boutDetail)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit
+                      </button>
+                    </div>
+                    <h2 className="text-xl font-bold tracking-tight text-slate-900 mt-1">
+                      {boutDetail.fencer_name} vs. {boutDetail.opponent_name}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {boutDetail.fencer_name} on {boutDetail.fencer_side} · Opponent {boutDetail.opponent_handedness}-handed
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    {boutDetail.final_score ? (
+                      <span className="font-mono text-lg font-bold bg-slate-100 text-slate-900 px-3 py-1.5 rounded-xl">
+                        {boutDetail.final_score}
+                      </span>
+                    ) : null}
+                    {boutDetail.outcome ? (
+                      <span
+                        className={`font-mono text-sm font-bold px-3 py-1.5 rounded-xl ${
+                          boutDetail.outcome === "W"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-rose-100 text-rose-800"
+                        }`}
+                      >
+                        {boutDetail.outcome === "W" ? "WIN" : "LOSS"} ({boutDetail.touches_for}-{boutDetail.touches_against})
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              )}
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">

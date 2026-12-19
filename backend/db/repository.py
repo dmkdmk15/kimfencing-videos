@@ -180,6 +180,7 @@ class FencingRepositoryProtocol(Protocol):
         needs_verification_only: bool = False,
     ) -> list[dict[str, Any]]: ...
     def get_bout(self, bout_id: str) -> Optional[dict[str, Any]]: ...
+    def update_bout_metadata(self, bout_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def delete_bout(self, bout_id: str) -> bool: ...
     def get_dashboard_metrics(
@@ -1031,6 +1032,64 @@ class SQLiteFencingRepository:
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
             }
+
+    def update_bout_metadata(self, bout_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
+        existing = self.get_bout(bout_id)
+        if not existing:
+            return None
+
+        set_clauses: list[str] = []
+        params: list[Any] = []
+        now = utcnow_iso()
+
+        if "fencer_name" in updates and updates["fencer_name"]:
+            set_clauses.append("fencer_name = ?")
+            params.append(updates["fencer_name"].strip())
+
+        if "opponent_name" in updates and updates["opponent_name"]:
+            opp_hand = updates.get("opponent_handedness") or existing["opponent_handedness"] or "Right"
+            opp = self.get_or_create_opponent(updates["opponent_name"].strip(), opp_hand)
+            set_clauses.append("opponent_id = ?")
+            params.append(opp["id"])
+            set_clauses.append("opponent_name = ?")
+            params.append(opp["name"])
+            set_clauses.append("opponent_handedness = ?")
+            params.append(opp["handedness"])
+        elif "opponent_handedness" in updates and updates["opponent_handedness"]:
+            set_clauses.append("opponent_handedness = ?")
+            params.append(updates["opponent_handedness"])
+
+        if "fencer_side" in updates and updates["fencer_side"]:
+            set_clauses.append("fencer_side = ?")
+            params.append(updates["fencer_side"])
+
+        if "tournament_event" in updates and updates["tournament_event"]:
+            set_clauses.append("tournament_event = ?")
+            params.append(updates["tournament_event"].strip())
+
+        if "final_score" in updates:
+            raw_score = updates["final_score"]
+            set_clauses.append("final_score = ?")
+            params.append(raw_score.strip() if isinstance(raw_score, str) and raw_score.strip() else None)
+
+        if "bout_date" in updates and updates["bout_date"]:
+            set_clauses.append("bout_date = ?")
+            params.append(updates["bout_date"].strip())
+
+        if not set_clauses:
+            return existing
+
+        set_clauses.append("updated_at = ?")
+        params.append(now)
+        params.append(bout_id)
+
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE bouts SET {', '.join(set_clauses)} WHERE id = ?",
+                params,
+            )
+
+        return self.get_bout(bout_id)
 
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
         allowed_fields = {

@@ -178,6 +178,29 @@ export async function deleteBout(boutId: string): Promise<void> {
   });
 }
 
+export async function patchBoutMetadata(
+  boutId: string,
+  updates: {
+    fencer_name?: string;
+    opponent_name?: string;
+    opponent_handedness?: "Right" | "Left";
+    fencer_side?: "Left" | "Right";
+    tournament_event?: string;
+    final_score?: string;
+    bout_date?: string;
+  }
+): Promise<BoutDetail> {
+  const data = await apiFetch<{ bout: BoutDetail }>(
+    `/api/bouts/${encodeURIComponent(boutId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    }
+  );
+  return data.bout;
+}
+
 export async function patchTouch(
   boutId: string,
   touchId: number,

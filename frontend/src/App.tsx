@@ -230,6 +230,7 @@ export function App() {
         {activeTab === "library" ? (
           <BoutLibraryTab
             fencers={fencers}
+            opponents={opponents}
             userEmail={user.email}
             selectedBoutId={selectedBoutId}
             onSelectBout={setSelectedBoutId}

@@ -318,3 +318,13 @@ class TouchPatchInput(BaseModel):
     needs_verification: Optional[bool] = None
     strip_zone: Optional[StripZone] = None
     phase: Optional[BoutPhase] = None
+
+
+class BoutMetadataPatchInput(BaseModel):
+    fencer_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    opponent_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    opponent_handedness: Optional[Literal["Right", "Left"]] = None
+    fencer_side: Optional[Literal["Left", "Right"]] = None
+    tournament_event: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    final_score: Optional[str] = Field(default=None, max_length=120)
+    bout_date: Optional[str] = Field(default=None, max_length=20)

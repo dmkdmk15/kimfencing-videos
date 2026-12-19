@@ -50,14 +50,32 @@ class TwoStagePipeline:
         self.settings.temp_storage_dir.mkdir(parents=True, exist_ok=True)
         if self._worker_task is None or self._worker_task.done():
             self._worker_task = asyncio.create_task(self._stage2_worker_loop(), name="stage2-worker")
-        # Recover any jobs that finished Stage 1 before a restart
-        for job_id in self.repo.list_recoverable_stage2_job_ids():
-            job = self.repo.get_job(job_id)
-            if job and (
-                (job.get("bout_id") and self.repo.get_bout(job["bout_id"]))
-                or (job.get("local_files") and all(Path(p).is_file() for p in job["local_files"]))
-            ):
-                self.enqueue_stage2(job_id)
+        # Mark any orphaned Stage 1 downloads or unrecoverable Stage 2 jobs from a prior container
+        for job in self.repo.list_jobs(limit=50):
+            status = job.get("status")
+            if status == "downloading":
+                self.repo.update_job(
+                    job["id"],
+                    status="failed",
+                    status_detail="Interrupted by server restart — please re-submit",
+                    error_message="Download was interrupted when the server restarted. Delete this card and re-select the video(s).",
+                    local_files=[],
+                )
+            elif status in ("downloaded", "compressing", "analyzing", "updating_dossier"):
+                has_saved_bout = bool(job.get("bout_id") and self.repo.get_bout(job["bout_id"]))
+                has_files = bool(
+                    job.get("local_files") and all(Path(p).is_file() for p in job["local_files"])
+                )
+                if has_saved_bout or has_files:
+                    self.enqueue_stage2(job["id"])
+                else:
+                    self.repo.update_job(
+                        job["id"],
+                        status="failed",
+                        status_detail="Interrupted by server restart — please re-submit",
+                        error_message="Processing was interrupted when the server restarted and temporary clips were cleared.",
+                        local_files=[],
+                    )
 
     async def stop(self) -> None:
         for task in list(self._stage1_tasks):
