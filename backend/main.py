@@ -371,6 +371,198 @@ def create_app(
         current_pipeline.enqueue_stage2(job["id"])
         return {"jobId": job["id"], "job": updated_job}
 
+    app.state.chunk_uploads = {}
+
+    def _close_chunk_upload_session(session: dict[str, Any], *, cleanup_files: bool = False) -> None:
+        for entry in session.get("files", []):
+            writer = entry.get("writer")
+            if writer is not None:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+                entry["writer"] = None
+        if cleanup_files:
+            job_id = session.get("job_id")
+            temp_dir = session.get("temp_dir")
+            if temp_dir:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            gcs = session.get("gcs_sync")
+            if gcs is not None and job_id:
+                gcs.delete_job_clips(job_id)
+
+    @app.post("/api/jobs/upload/init")
+    async def init_chunked_upload(
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_settings: Settings = Depends(get_settings),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        body = await request.json()
+        raw_files = body.get("files") or []
+        if not isinstance(raw_files, list) or len(raw_files) == 0:
+            raise HTTPException(status_code=400, detail="Please select at least one video file.")
+        metadata = BoutMetadataInput(
+            fencer_name=body.get("fencer_name", ""),
+            opponent_name=body.get("opponent_name", ""),
+            opponent_handedness=body.get("opponent_handedness", "Right"),
+            fencer_side=body.get("fencer_side", "Auto"),
+            visual_identifier=body.get("visual_identifier"),
+            tournament_event=body.get("tournament_event", ""),
+            final_score=body.get("final_score"),
+            score_progression=body.get("score_progression"),
+            bout_date=body.get("bout_date"),
+        )
+        job = current_repo.create_job(
+            user_email=user["email"],
+            metadata=metadata.model_dump(),
+            status="downloading",
+            status_detail="Uploading from device (0%)...",
+            clip_count=len(raw_files),
+        )
+        raw_dir = current_settings.temp_storage_dir / job["id"] / "raw"
+        file_entries: list[dict[str, Any]] = []
+        total_bytes = 0
+        for idx, item in enumerate(raw_files, start=1):
+            orig_name = str((item or {}).get("name") or f"period_{idx}.mp4")
+            size_bytes = max(0, int((item or {}).get("size") or 0))
+            total_bytes += size_bytes
+            safe_name = sanitize_filename(orig_name, f"period_{idx}.mp4")
+            clip_name = f"{idx:02d}_{safe_name}"
+            if current_pipeline.gcs_sync is not None:
+                target_path, writer_factory = current_pipeline.gcs_sync.clip_uri_and_writer_factory(
+                    job["id"], clip_name
+                )
+            else:
+                raw_dir.mkdir(parents=True, exist_ok=True)
+                dest = raw_dir / clip_name
+                target_path = str(dest)
+                writer_factory = lambda p=dest: p.open("wb")
+            file_entries.append(
+                {
+                    "clip_name": clip_name,
+                    "size": size_bytes,
+                    "received": 0,
+                    "target_path": target_path,
+                    "writer_factory": writer_factory,
+                    "writer": None,
+                    "closed": False,
+                }
+            )
+
+        app.state.chunk_uploads[job["id"]] = {
+            "job_id": job["id"],
+            "user_email": user["email"],
+            "files": file_entries,
+            "total_bytes": total_bytes,
+            "received_bytes": 0,
+            "temp_dir": current_settings.temp_storage_dir / job["id"],
+            "gcs_sync": current_pipeline.gcs_sync,
+        }
+        return {"jobId": job["id"], "job": job}
+
+    @app.post("/api/jobs/upload/{job_id}/chunk")
+    async def upload_video_chunk(
+        job_id: str,
+        request: Request,
+        file_index: int = Query(..., ge=0),
+        is_last: bool = Query(default=False),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        session = app.state.chunk_uploads.get(job_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Upload session expired or not found. Please try uploading again.")
+        files = session["files"]
+        if file_index >= len(files):
+            raise HTTPException(status_code=400, detail="Invalid file_index.")
+        entry = files[file_index]
+        chunk_bytes = await request.body()
+
+        def _write_chunk() -> None:
+            if entry["writer"] is None:
+                entry["writer"] = entry["writer_factory"]()
+            if chunk_bytes:
+                entry["writer"].write(chunk_bytes)
+            if is_last and entry["writer"] is not None:
+                entry["writer"].close()
+                entry["writer"] = None
+                entry["closed"] = True
+
+        try:
+            await asyncio.to_thread(_write_chunk)
+        except Exception as exc:
+            _close_chunk_upload_session(session, cleanup_files=True)
+            app.state.chunk_uploads.pop(job_id, None)
+            current_repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Upload failed",
+                error_message=str(exc),
+            )
+            raise HTTPException(status_code=500, detail=f"Failed to write uploaded chunk: {exc}") from exc
+
+        entry["received"] += len(chunk_bytes)
+        session["received_bytes"] += len(chunk_bytes)
+        total_bytes = session["total_bytes"]
+        pct = min(99, int((session["received_bytes"] / total_bytes) * 100)) if total_bytes > 0 else 0
+        current_repo.update_job(
+            job_id,
+            status="downloading",
+            status_detail=f"Uploading clip {file_index + 1} of {len(files)} ({pct}%)...",
+        )
+        return {"ok": True, "received": entry["received"], "pct": pct}
+
+    @app.post("/api/jobs/upload/{job_id}/complete")
+    async def complete_chunked_upload(
+        job_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        session = app.state.chunk_uploads.pop(job_id, None)
+        if not session:
+            raise HTTPException(status_code=404, detail="Upload session expired or not found.")
+        try:
+            await asyncio.to_thread(_close_chunk_upload_session, session, cleanup_files=False)
+        except Exception as exc:
+            _close_chunk_upload_session(session, cleanup_files=True)
+            current_repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Upload failed",
+                error_message=str(exc),
+            )
+            raise HTTPException(status_code=500, detail=f"Failed to finalize upload: {exc}") from exc
+
+        saved_paths = [entry["target_path"] for entry in session["files"]]
+        updated_job = current_repo.update_job(
+            job_id,
+            status="downloaded",
+            status_detail="Downloaded (Queued for Analysis)",
+            local_files=saved_paths,
+        )
+        current_pipeline.enqueue_stage2(job_id)
+        return {"jobId": job_id, "job": updated_job}
+
+    @app.post("/api/jobs/upload/{job_id}/abort")
+    async def abort_chunked_upload(
+        job_id: str,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, bool]:
+        session = app.state.chunk_uploads.pop(job_id, None)
+        if session:
+            await asyncio.to_thread(_close_chunk_upload_session, session, cleanup_files=True)
+            current_repo.update_job(
+                job_id,
+                status="failed",
+                status_detail="Upload cancelled",
+                error_message="Upload was interrupted before finishing.",
+            )
+        return {"ok": True}
+
     @app.get("/api/jobs")
     async def list_jobs(
         _user: dict[str, Any] = Depends(require_family_user),
@@ -592,7 +784,7 @@ def create_app(
     @app.get("/api/dashboard")
     async def get_dashboard(
         fencer: Optional[str] = Query(default=None),
-        timeframe: str = Query(default="all", pattern="^(30d|90d|season|all)$"),
+        timeframe: str = Query(default="all", pattern="^(7d|30d|90d|season|all)$"),
         opponent_handedness: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),

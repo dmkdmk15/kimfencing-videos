@@ -233,7 +233,7 @@ export interface BoutDetail extends BoutSummary {
 
 export interface DashboardMetrics {
   fencer_name: string;
-  timeframe: "30d" | "90d" | "season" | "all";
+  timeframe: "7d" | "30d" | "90d" | "season" | "all";
   start_date: string | null;
   summary: {
     bouts_count: number;

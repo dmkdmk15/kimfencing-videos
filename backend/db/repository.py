@@ -95,6 +95,8 @@ def parse_bout_outcome(
 def compute_timeframe_start(timeframe: str, reference_date: Optional[date] = None) -> Optional[str]:
     today = reference_date or datetime.now(timezone.utc).date()
     tf = (timeframe or "all").lower()
+    if tf == "7d":
+        return (today - timedelta(days=7)).isoformat()
     if tf == "30d":
         return (today - timedelta(days=30)).isoformat()
     if tf == "90d":

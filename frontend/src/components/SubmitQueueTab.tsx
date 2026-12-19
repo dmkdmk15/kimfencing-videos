@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import {
   cancelJob,
-  createFencer,
   createOpponent,
   createPickerSession,
   deleteJob,
@@ -105,17 +104,20 @@ function GooglePhotosPinwheel({ className = "w-5 h-5" }: { className?: string })
   );
 }
 
+const PRIMARY_FENCERS = [
+  { value: "Rylie Kim", label: "Rylie" },
+  { value: "Natalie Kim", label: "Natalie" },
+] as const;
+
 export function SubmitQueueTab({
-  fencers,
   opponents,
   jobs,
-  onRefreshFencers,
   onRefreshOpponents,
   onRefreshJobs,
   onOpenBout,
   onOpenOpponent,
 }: SubmitQueueTabProps) {
-  const [fencerName, setFencerName] = useState<string>(fencers[0]?.name ?? "Rylie Kim");
+  const [fencerName, setFencerName] = useState<string>(PRIMARY_FENCERS[0].value);
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>("");
   const [tournamentName, setTournamentName] = useState<string>("");
   const [savedRecentTournaments, setSavedRecentTournaments] = useState<string[]>(() => {
@@ -250,11 +252,6 @@ export function SubmitQueueTab({
   const [p3Progression, setP3Progression] = useState<string>("");
   const [prioProgression, setPrioProgression] = useState<string>("");
 
-  // Add Fencer inline form
-  const [showAddFencer, setShowAddFencer] = useState(false);
-  const [newFencerName, setNewFencerName] = useState("");
-  const [newFencerHand, setNewFencerHand] = useState<"Right" | "Left">("Right");
-
   // Searchable Opponent combobox + inline new-opponent prompt
   const [opponentSearch, setOpponentSearch] = useState("");
   const [opponentDropdownOpen, setOpponentDropdownOpen] = useState(false);
@@ -268,16 +265,11 @@ export function SubmitQueueTab({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingLocal, setUploadingLocal] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [showLocalUpload, setShowLocalUpload] = useState(false);
   const [localFiles, setLocalFiles] = useState<File[]>([]);
 
   const pollTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (fencers.length > 0 && !fencers.some((f) => f.name === fencerName)) {
-      setFencerName(fencers[0].name);
-    }
-  }, [fencers, fencerName]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -536,9 +528,14 @@ export function SubmitQueueTab({
       return;
     }
     setUploadingLocal(true);
+    setUploadProgressText("Uploading 0%...");
     setQueuedNotice(null);
     try {
-      const res = await uploadLocalBoutVideos(payload, localFiles);
+      const res = await uploadLocalBoutVideos(payload, localFiles, (pct, clipIdx, totalClips) => {
+        setUploadProgressText(
+          totalClips > 1 ? `Uploading clip ${clipIdx}/${totalClips} (${pct}%)...` : `Uploading ${pct}%...`
+        );
+      });
       setLocalFiles([]);
       setShowLocalUpload(false);
       setQueuedNotice({ jobId: res.jobId, opponent: payload.opponent_name });
@@ -547,23 +544,7 @@ export function SubmitQueueTab({
       setErrorMsg(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setUploadingLocal(false);
-    }
-  }
-
-  async function handleAddFencer() {
-    const clean = newFencerName.trim();
-    if (!clean) return;
-    try {
-      const created = await createFencer({
-        name: clean,
-        handedness: newFencerHand,
-      });
-      await onRefreshFencers();
-      setFencerName(created.name);
-      setNewFencerName("");
-      setShowAddFencer(false);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to add fencer.");
+      setUploadProgressText(null);
     }
   }
 
@@ -663,59 +644,36 @@ export function SubmitQueueTab({
         ) : null}
 
         <div className="space-y-4">
-          {/* Fencer Name */}
+          {/* Fencer Toggle (Rylie Kim / Natalie Kim) */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="fencer-select" className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Fencer Name
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowAddFencer((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Fencer
-              </button>
-            </div>
-            <select
-              id="fencer-select"
-              value={fencerName}
-              onChange={(e) => setFencerName(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              Fencer
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Select fencer"
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-slate-200 bg-slate-100"
             >
-              {fencers.map((f) => (
-                <option key={f.id} value={f.name}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-
-            {showAddFencer ? (
-              <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={newFencerName}
-                  onChange={(e) => setNewFencerName(e.target.value)}
-                  placeholder="Full fencer name"
-                  className="flex-1 min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                />
-                <select
-                  value={newFencerHand}
-                  onChange={(e) => setNewFencerHand(e.target.value === "Left" ? "Left" : "Right")}
-                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
-                >
-                  <option value="Right">Right-Handed (RH)</option>
-                  <option value="Left">Left-Handed (LH)</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => void handleAddFencer()}
-                  className="min-h-[40px] rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800"
-                >
-                  Save
-                </button>
-              </div>
-            ) : null}
+              {PRIMARY_FENCERS.map((f) => {
+                const active = fencerName === f.value;
+                return (
+                  <button
+                    key={f.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFencerName(f.value)}
+                    className={`min-h-[38px] rounded-lg text-sm font-semibold transition ${
+                      active
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Searchable Opponent Field + Inline New-Opponent Prompt */}
@@ -1278,7 +1236,7 @@ export function SubmitQueueTab({
                     className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
                   >
                     {uploadingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    Queue Local Video(s)
+                    {uploadingLocal && uploadProgressText ? uploadProgressText : "Upload Video"}
                   </button>
                 </div>
               ) : null}

@@ -100,27 +100,92 @@ export async function pollPickerSession(sessionId: string): Promise<PickerPollRe
   return apiFetch<PickerPollResponse>(`/api/picker/sessions/${encodeURIComponent(sessionId)}`);
 }
 
+const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MiB — safely below Cloud Run's 32 MiB HTTP limit
+
 export async function uploadLocalBoutVideos(
   metadata: BoutMetadataPayload,
-  files: File[]
+  files: File[],
+  onProgress?: (pct: number, clipIndex: number, totalClips: number) => void
 ): Promise<{ jobId: string; job: AnalysisJob }> {
-  const form = new FormData();
-  form.append("fencer_name", metadata.fencer_name);
-  form.append("opponent_name", metadata.opponent_name);
-  form.append("opponent_handedness", metadata.opponent_handedness);
-  form.append("fencer_side", metadata.fencer_side);
-  if (metadata.visual_identifier) form.append("visual_identifier", metadata.visual_identifier);
-  form.append("tournament_event", metadata.tournament_event);
-  if (metadata.final_score) form.append("final_score", metadata.final_score);
-  if (metadata.score_progression) form.append("score_progression", metadata.score_progression);
-  if (metadata.bout_date) form.append("bout_date", metadata.bout_date);
-  for (const file of files) {
-    form.append("files", file);
-  }
-  return apiFetch<{ jobId: string; job: AnalysisJob }>("/api/jobs/upload", {
+  const initRes = await apiFetch<{ jobId: string; job: AnalysisJob }>("/api/jobs/upload/init", {
     method: "POST",
-    body: form,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...metadata,
+      files: files.map((f) => ({ name: f.name, size: f.size })),
+    }),
   });
+
+  const { jobId } = initRes;
+  const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+  let uploadedBytes = 0;
+
+  try {
+    for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+      const file = files[fileIdx];
+      const totalChunks = Math.max(1, Math.ceil(file.size / UPLOAD_CHUNK_BYTES));
+      for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+        const start = chunkIdx * UPLOAD_CHUNK_BYTES;
+        const end = Math.min(file.size, start + UPLOAD_CHUNK_BYTES);
+        const blob = file.slice(start, end);
+        const isLast = chunkIdx === totalChunks - 1;
+        const url = `/api/jobs/upload/${encodeURIComponent(jobId)}/chunk?file_index=${fileIdx}&is_last=${isLast ? "true" : "false"}`;
+
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const resp = await fetch(url, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: blob,
+            });
+            if (!resp.ok) {
+              let msg = `Chunk upload failed (${resp.status})`;
+              try {
+                const body = await resp.json();
+                if (body?.detail) msg = String(body.detail);
+              } catch {
+                // Ignore parse error
+              }
+              throw new ApiError(msg, resp.status);
+            }
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if (attempt === 0) {
+              await new Promise((r) => window.setTimeout(r, 1000));
+            }
+          }
+        }
+        if (lastErr) {
+          throw lastErr;
+        }
+
+        uploadedBytes += end - start;
+        const pct = totalBytes > 0 ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100)) : 99;
+        onProgress?.(pct, fileIdx + 1, files.length);
+      }
+    }
+
+    const doneRes = await apiFetch<{ jobId: string; job: AnalysisJob }>(
+      `/api/jobs/upload/${encodeURIComponent(jobId)}/complete`,
+      { method: "POST" }
+    );
+    onProgress?.(100, files.length, files.length);
+    return doneRes;
+  } catch (err) {
+    try {
+      await fetch(`/api/jobs/upload/${encodeURIComponent(jobId)}/abort`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Best-effort cleanup
+    }
+    throw err;
+  }
 }
 
 export async function listJobs(): Promise<AnalysisJob[]> {
@@ -243,7 +308,7 @@ export async function resynthesizeBoutDossier(
 
 export async function getDashboardMetrics(
   fencer: string,
-  timeframe: "30d" | "90d" | "season" | "all",
+  timeframe: "7d" | "30d" | "90d" | "season" | "all",
   opponentHandedness: "all" | "Right" | "Left" = "all"
 ): Promise<DashboardMetrics> {
   const params = new URLSearchParams({ timeframe });

@@ -13,7 +13,8 @@ interface HabitDashboardTabProps {
   fencers: Fencer[];
 }
 
-const TIMEFRAMES: { value: "30d" | "90d" | "season" | "all"; label: string }[] = [
+const TIMEFRAMES: { value: "7d" | "30d" | "90d" | "season" | "all"; label: string }[] = [
+  { value: "7d", label: "7d" },
   { value: "30d", label: "30d" },
   { value: "90d", label: "90d" },
   { value: "season", label: "Season" },
@@ -22,7 +23,7 @@ const TIMEFRAMES: { value: "30d" | "90d" | "season" | "all"; label: string }[] =
 
 export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   const [selectedFencer, setSelectedFencer] = useState<string>(fencers[0]?.name ?? "all");
-  const [timeframe, setTimeframe] = useState<"30d" | "90d" | "season" | "all">("all");
+  const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "season" | "all">("all");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -93,13 +94,13 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
+        <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf.value}
               type="button"
               onClick={() => setTimeframe(tf.value)}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition ${
+              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition ${
                 timeframe === tf.value
                   ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
