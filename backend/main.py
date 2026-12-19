@@ -68,13 +68,6 @@ def create_app(
     app_http: HttpTransportProtocol = http_client or Urllib3HttpTransport()
     picker_client = PhotosPickerClient(app_http)
     gemini_service = GeminiFencingService(app_settings, client=gemini_client)
-    pipeline = TwoStagePipeline(
-        settings=app_settings,
-        repo=app_repo,
-        picker_client=picker_client,
-        gemini_service=gemini_service,
-    )
-
     gcs_sync = None
     if app_settings.gcs_bucket and isinstance(app_repo, SQLiteFencingRepository):
         from backend.db.gcs_sync import GcsSqliteSync
@@ -84,6 +77,14 @@ def create_app(
             bucket_name=app_settings.gcs_bucket,
             object_name=app_settings.gcs_db_object,
         )
+
+    pipeline = TwoStagePipeline(
+        settings=app_settings,
+        repo=app_repo,
+        picker_client=picker_client,
+        gemini_service=gemini_service,
+        gcs_sync=gcs_sync,
+    )
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
@@ -332,9 +333,20 @@ def create_app(
                         if not chunk:
                             break
                         out_fh.write(chunk)
-                saved_paths.append(str(dest))
+                if current_pipeline.gcs_sync is not None:
+                    gcs_uri = await asyncio.to_thread(
+                        current_pipeline.gcs_sync.upload_clip, job["id"], dest
+                    )
+                    dest.unlink(missing_ok=True)
+                    saved_paths.append(gcs_uri)
+                else:
+                    saved_paths.append(str(dest))
+            if current_pipeline.gcs_sync is not None:
+                shutil.rmtree(current_settings.temp_storage_dir / job["id"], ignore_errors=True)
         except Exception as exc:
             shutil.rmtree(current_settings.temp_storage_dir / job["id"], ignore_errors=True)
+            if current_pipeline.gcs_sync is not None:
+                current_pipeline.gcs_sync.delete_job_clips(job["id"])
             current_repo.update_job(
                 job["id"],
                 status="failed",
@@ -373,7 +385,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="Only failed jobs can be retried.")
         has_saved_bout = bool(job.get("bout_id") and current_repo.get_bout(job["bout_id"]))
         local_files = job.get("local_files") or []
-        has_local_files = bool(local_files and all(Path(p).is_file() for p in local_files))
+        has_local_files = current_pipeline.has_accessible_clips(local_files)
         if not has_saved_bout and not has_local_files:
             raise HTTPException(
                 status_code=400,

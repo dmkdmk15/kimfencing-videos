@@ -135,3 +135,39 @@ class GcsSqliteSync:
             return fn()
         finally:
             self._suppress_uploads = False
+
+    def upload_clip(self, job_id: str, local_path: Path) -> str:
+        """Upload a downloaded raw clip to GCS temp staging and return its gs:// URI."""
+        object_name = f"tmp_clips/{job_id}/{local_path.name}"
+        client = self._get_client()
+        blob = client.bucket(self.bucket_name).blob(object_name)
+        blob.upload_from_filename(str(local_path), content_type="video/mp4")
+        return f"gs://{self.bucket_name}/{object_name}"
+
+    def download_clip(self, gcs_uri: str, dest_path: Path) -> Path:
+        """Download a staged clip from gs://<bucket>/<object> to local /tmp for compression."""
+        prefix = "gs://"
+        if not gcs_uri.startswith(prefix):
+            raise ValueError(f"Invalid GCS URI: {gcs_uri}")
+        remainder = gcs_uri[len(prefix):]
+        bucket_name, object_name = remainder.split("/", 1)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        client = self._get_client()
+        blob = client.bucket(bucket_name).blob(object_name)
+        blob.download_to_filename(str(dest_path))
+        return dest_path
+
+    def delete_job_clips(self, job_id: str) -> None:
+        """Delete all staged temporary clips for a job from GCS."""
+        if not self.bucket_name:
+            return
+        try:
+            client = self._get_client()
+            bucket = client.bucket(self.bucket_name)
+            for blob in bucket.list_blobs(prefix=f"tmp_clips/{job_id}/"):
+                try:
+                    blob.delete()
+                except Exception:
+                    pass
+        except Exception:
+            logger.warning("Failed to clean up staged GCS clips for job %s", job_id, exc_info=True)

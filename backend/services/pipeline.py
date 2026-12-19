@@ -32,11 +32,13 @@ class TwoStagePipeline:
         repo: FencingRepositoryProtocol,
         picker_client: PhotosPickerClient,
         gemini_service: GeminiFencingService,
+        gcs_sync: Optional[Any] = None,
     ) -> None:
         self.settings = settings
         self.repo = repo
         self.picker_client = picker_client
         self.gemini_service = gemini_service
+        self.gcs_sync = gcs_sync
         self.stage2_queue: asyncio.Queue[str] = asyncio.Queue()
         self._worker_task: Optional[asyncio.Task[None]] = None
         self._stage1_tasks: set[asyncio.Task[None]] = set()
@@ -45,6 +47,21 @@ class TwoStagePipeline:
         self._active_stage2_task: Optional[asyncio.Task[None]] = None
         self._cancelled_job_ids: set[str] = set()
         self._queued_job_ids: set[str] = set()
+
+    @staticmethod
+    def _is_gcs_uri(ref: str) -> bool:
+        return isinstance(ref, str) and ref.startswith("gs://")
+
+    def has_accessible_clips(self, clip_refs: list[str]) -> bool:
+        if not clip_refs:
+            return False
+        for ref in clip_refs:
+            if self._is_gcs_uri(ref):
+                if self.gcs_sync is None:
+                    return False
+            elif not Path(ref).is_file():
+                return False
+        return True
 
     def start(self) -> None:
         self.settings.temp_storage_dir.mkdir(parents=True, exist_ok=True)
@@ -63,9 +80,7 @@ class TwoStagePipeline:
                 )
             elif status in ("downloaded", "compressing", "analyzing", "updating_dossier"):
                 has_saved_bout = bool(job.get("bout_id") and self.repo.get_bout(job["bout_id"]))
-                has_files = bool(
-                    job.get("local_files") and all(Path(p).is_file() for p in job["local_files"])
-                )
+                has_files = self.has_accessible_clips(job.get("local_files") or [])
                 if has_saved_bout or has_files:
                     self.enqueue_stage2(job["id"])
                 else:
@@ -109,6 +124,8 @@ class TwoStagePipeline:
             self._active_stage2_task.cancel()
         if delete_files:
             shutil.rmtree(self.settings.temp_storage_dir / job_id, ignore_errors=True)
+            if self.gcs_sync is not None:
+                self.gcs_sync.delete_job_clips(job_id)
 
     def launch_stage1_picker_download(
         self,
@@ -154,7 +171,7 @@ class TwoStagePipeline:
         total = len(video_items)
         completed_count = 0
         progress_lock = asyncio.Lock()
-        downloaded_paths: list[Optional[Path]] = [None] * total
+        downloaded_refs: list[Optional[str]] = [None] * total
 
         async def _download_one(idx: int, item: dict[str, Any]) -> None:
             nonlocal completed_count
@@ -169,7 +186,12 @@ class TwoStagePipeline:
             dest = raw_dir / f"{idx + 1:02d}_{safe_name}"
             async with semaphore:
                 await self.picker_client.download_video(access_token, base_url, dest)
-            downloaded_paths[idx] = dest
+                if self.gcs_sync is not None:
+                    gcs_uri = await asyncio.to_thread(self.gcs_sync.upload_clip, job_id, dest)
+                    dest.unlink(missing_ok=True)
+                    downloaded_refs[idx] = gcs_uri
+                else:
+                    downloaded_refs[idx] = str(dest)
             async with progress_lock:
                 completed_count += 1
                 self.repo.update_job(
@@ -180,7 +202,9 @@ class TwoStagePipeline:
 
         try:
             await asyncio.gather(*(_download_one(i, item) for i, item in enumerate(video_items)))
-            ordered_paths = [str(p) for p in downloaded_paths if p is not None]
+            ordered_paths = [ref for ref in downloaded_refs if ref is not None]
+            if self.gcs_sync is not None:
+                shutil.rmtree(job_dir, ignore_errors=True)
             # Immediately delete Google Photos Picker session once downloads finish
             try:
                 await self.picker_client.delete_session(access_token, session_id)
@@ -269,8 +293,8 @@ class TwoStagePipeline:
                 # Smart resume: video analysis already succeeded & bout is saved — only run Dossier step
                 bout = existing_bout
             else:
-                raw_paths = [Path(p) for p in job.get("local_files", [])]
-                if not raw_paths or not all(p.is_file() for p in raw_paths):
+                clip_refs: list[str] = list(job.get("local_files") or [])
+                if not self.has_accessible_clips(clip_refs):
                     self.repo.update_job(
                         job_id,
                         status="failed",
@@ -279,11 +303,30 @@ class TwoStagePipeline:
                     )
                     return
 
-                # 1. Compression (ffmpeg 720p 24fps libx264 crf 26 aac 64k)
-                total = len(raw_paths)
-                for idx, raw_path in enumerate(raw_paths, start=1):
+                # 1. Compression (ffmpeg 720p 24fps libx264 veryfast crf 26 aac 64k)
+                # Fetch & compress one clip at a time so /tmp RAM only ever holds 1 raw clip
+                raw_dir = job_dir / "raw"
+                total = len(clip_refs)
+                clip_filenames: list[str] = []
+                for idx, ref in enumerate(clip_refs, start=1):
                     if job_id in self._cancelled_job_ids:
                         return
+                    is_gcs = self._is_gcs_uri(ref)
+                    if is_gcs:
+                        clip_name = Path(ref.rsplit("/", 1)[-1]).name or f"clip_{idx}.mp4"
+                        raw_path = raw_dir / clip_name
+                        self.repo.update_job(
+                            job_id,
+                            status="compressing",
+                            status_detail=f"Preparing clip {idx} of {total} for compression...",
+                            clear_error=True,
+                        )
+                        await asyncio.to_thread(self.gcs_sync.download_clip, ref, raw_path)
+                    else:
+                        raw_path = Path(ref)
+                        clip_name = raw_path.name
+
+                    clip_filenames.append(clip_name)
                     self.repo.update_job(
                         job_id,
                         status="compressing",
@@ -291,7 +334,12 @@ class TwoStagePipeline:
                         clear_error=True,
                     )
                     out_path = compressed_dir / f"{raw_path.stem}_720p.mp4"
-                    await compress_video_clip(raw_path, out_path)
+                    try:
+                        await compress_video_clip(raw_path, out_path)
+                    finally:
+                        # Immediately free /tmp RAM for GCS-staged raw clips once compressed
+                        if is_gcs:
+                            raw_path.unlink(missing_ok=True)
                     compressed_paths.append(out_path)
 
                 if job_id in self._cancelled_job_ids:
@@ -318,7 +366,7 @@ class TwoStagePipeline:
                 bout = self.repo.create_bout_from_analysis(
                     job_id=job_id,
                     metadata=metadata,
-                    clip_filenames=[p.name for p in raw_paths],
+                    clip_filenames=clip_filenames,
                     analysis=analysis,
                 )
                 self.repo.update_job(job_id, bout_id=bout["id"])
@@ -342,8 +390,10 @@ class TwoStagePipeline:
             if job_id in self._cancelled_job_ids:
                 return
 
-            # 4. Cleanup temporary raw & compressed local files after full completion
+            # 4. Cleanup temporary raw & compressed local + GCS staged files after full completion
             shutil.rmtree(job_dir, ignore_errors=True)
+            if self.gcs_sync is not None:
+                await asyncio.to_thread(self.gcs_sync.delete_job_clips, job_id)
             self.repo.update_job(
                 job_id,
                 status="complete",
