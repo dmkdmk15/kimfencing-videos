@@ -1547,7 +1547,7 @@ class SQLiteFencingRepository:
         execution_total = 0
         both_total = 0
         habit_by_date: dict[str, dict[str, Any]] = {}
-        error_ratio_series: list[dict[str, Any]] = []
+        error_by_date: dict[str, dict[str, Any]] = {}
 
         for b in bout_rows:
             b_touches = bout_touch_buckets.get(b["id"], [])
@@ -1573,20 +1573,35 @@ class SQLiteFencingRepository:
                 if r["result"] == "touch_against" and r["habit_tag"] in date_bucket["counts"]:
                     date_bucket["counts"][r["habit_tag"]] += 1
 
-            label = f"{b['bout_date']} · {b['opponent_name']}"
-            b_err_sum = b_tactical + b_execution + b_both
+            if date_key not in error_by_date:
+                error_by_date[date_key] = {
+                    "bout_date": date_key,
+                    "bouts_count": 0,
+                    "tactical": 0,
+                    "execution": 0,
+                }
+            err_bucket = error_by_date[date_key]
+            err_bucket["bouts_count"] += 1
+            err_bucket["tactical"] += b_tactical
+            err_bucket["execution"] += b_execution
+
+        error_ratio_series: list[dict[str, Any]] = []
+        for d in sorted(error_by_date.values(), key=lambda x: x["bout_date"]):
+            d_tac = d["tactical"]
+            d_exe = d["execution"]
+            d_sum = d_tac + d_exe
             error_ratio_series.append(
                 {
-                    "bout_id": b["id"],
-                    "bout_date": b["bout_date"],
-                    "opponent_name": b["opponent_name"],
-                    "label": label,
-                    "tactical": b_tactical,
-                    "execution": b_execution,
-                    "both": b_both,
-                    "tactical_pct": round((b_tactical / b_err_sum) * 100, 1) if b_err_sum else 0.0,
-                    "execution_pct": round((b_execution / b_err_sum) * 100, 1) if b_err_sum else 0.0,
-                    "both_pct": round((b_both / b_err_sum) * 100, 1) if b_err_sum else 0.0,
+                    "bout_id": d["bout_date"],
+                    "bout_date": d["bout_date"],
+                    "opponent_name": f"{d['bouts_count']} bout(s)",
+                    "label": f"{d['bout_date']} ({d['bouts_count']} bout{'s' if d['bouts_count'] != 1 else ''})",
+                    "tactical": d_tac,
+                    "execution": d_exe,
+                    "both": 0,
+                    "tactical_pct": round((d_tac / d_sum) * 100, 1) if d_sum else 0.0,
+                    "execution_pct": round((d_exe / d_sum) * 100, 1) if d_sum else 0.0,
+                    "both_pct": 0.0,
                 }
             )
 

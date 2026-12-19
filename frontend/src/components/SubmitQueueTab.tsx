@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Trash2,
   Upload,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -155,16 +156,28 @@ export function SubmitQueueTab({
     };
   }, [jobs.length]);
 
+  const [dismissedRecentTournaments, setDismissedRecentTournaments] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("kimfencing_dismissed_tournaments");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+
   const recentTournaments = useMemo(() => {
     const jobNames = jobs
       .map((j) => extractTournamentName(j.metadata?.tournament_event))
       .filter(Boolean);
+    const dismissedSet = new Set(dismissedRecentTournaments.map((t) => t.trim().toLowerCase()));
     const seen = new Set<string>();
     const result: string[] = [];
     for (const name of [...savedRecentTournaments, ...jobNames, ...boutTournaments]) {
       const cleaned = name.trim();
       if (!cleaned) continue;
       const key = cleaned.toLowerCase();
+      if (dismissedSet.has(key)) continue;
       if (!seen.has(key)) {
         seen.add(key);
         result.push(cleaned);
@@ -172,15 +185,51 @@ export function SubmitQueueTab({
       }
     }
     return result;
-  }, [savedRecentTournaments, jobs, boutTournaments]);
+  }, [savedRecentTournaments, dismissedRecentTournaments, jobs, boutTournaments]);
 
   const rememberTournament = (name: string) => {
     const cleaned = name.trim();
     if (!cleaned) return;
+    setDismissedRecentTournaments((prev) => {
+      const next = prev.filter((t) => t.toLowerCase() !== cleaned.toLowerCase());
+      if (next.length !== prev.length) {
+        try {
+          window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
     setSavedRecentTournaments((prev) => {
       const next = [cleaned, ...prev.filter((t) => t.toLowerCase() !== cleaned.toLowerCase())].slice(0, 5);
       try {
         window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const dismissRecentTournament = (name: string) => {
+    const cleaned = name.trim();
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    setSavedRecentTournaments((prev) => {
+      const next = prev.filter((t) => t.toLowerCase() !== key);
+      try {
+        window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+    setDismissedRecentTournaments((prev) => {
+      if (prev.some((t) => t.toLowerCase() === key)) return prev;
+      const next = [...prev, key];
+      try {
+        window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
       } catch {
         // Ignore storage errors
       }
@@ -810,18 +859,35 @@ export function SubmitQueueTab({
                 {recentTournaments.map((t) => {
                   const isSelected = tournamentName.trim().toLowerCase() === t.toLowerCase();
                   return (
-                    <button
+                    <span
                       key={t}
-                      type="button"
-                      onClick={() => setTournamentName(t)}
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                      className={`inline-flex items-center gap-1 rounded-full pl-2.5 pr-1.5 py-1 text-xs font-medium transition ${
                         isSelected
                           ? "bg-slate-900 text-white"
                           : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                       }`}
                     >
-                      {t}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setTournamentName(t)}
+                        className="leading-none"
+                      >
+                        {t}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dismissRecentTournament(t)}
+                        title={`Remove ${t} from recent events`}
+                        aria-label={`Remove ${t} from recent events`}
+                        className={`rounded-full p-0.5 transition ${
+                          isSelected
+                            ? "text-slate-300 hover:text-white hover:bg-slate-700"
+                            : "text-slate-400 hover:text-slate-700 hover:bg-slate-300/70"
+                        }`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
                   );
                 })}
               </div>

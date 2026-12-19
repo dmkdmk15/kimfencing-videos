@@ -123,6 +123,11 @@ export function OpponentDossiersTab({
     fencerName?: string;
   } | null>(null);
 
+  const opponentsSignature = useMemo(
+    () => opponents.map((o) => `${o.id}:${o.dossier_updated_at || ""}:${o.bouts_count}`).join("|"),
+    [opponents]
+  );
+
   useEffect(() => {
     let active = true;
     setLoadingReports(true);
@@ -136,7 +141,21 @@ export function OpponentDossiersTab({
     return () => {
       active = false;
     };
-  }, [fencerFilter, opponents]);
+  }, [fencerFilter]);
+
+  useEffect(() => {
+    let active = true;
+    listScoutingReports(fencerFilter || undefined)
+      .then((rows) => {
+        if (active) setReports(rows);
+      })
+      .catch(() => {
+        // Keep current list visible on transient background refresh errors
+      });
+    return () => {
+      active = false;
+    };
+  }, [opponentsSignature]);
 
   const filteredOpponents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

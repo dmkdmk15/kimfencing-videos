@@ -737,6 +737,45 @@ export function BoutLibraryTab({
                 </div>
               ) : null}
 
+              {/* Tactical vs Execution Error Breakdown Bar */}
+              {(() => {
+                const tac = boutDetail.tactical_touch_errors || 0;
+                const exe = boutDetail.execution_touch_errors || 0;
+                const errTotal = tac + exe;
+                if (errTotal === 0) return null;
+                const tacPct = Math.round((tac / errTotal) * 100);
+                const exePct = 100 - tacPct;
+                return (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        Tactical vs. Execution Errors
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 font-semibold">
+                          Tactical {tacPct}% ({tac})
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-semibold">
+                          Execution {exePct}% ({exe})
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-3 rounded-full bg-slate-100 overflow-hidden flex">
+                      <div
+                        className="bg-rose-600 h-full"
+                        style={{ width: `${tacPct}%` }}
+                        title={`Tactical: ${tac} (${tacPct}%)`}
+                      />
+                      <div
+                        className="bg-amber-500 h-full"
+                        style={{ width: `${exePct}%` }}
+                        title={`Execution: ${exe} (${exePct}%)`}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Tactical vs Execution & What Worked */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
@@ -1067,35 +1106,60 @@ export function BoutLibraryTab({
 
               <p className="text-sm text-slate-600 line-clamp-2">{bout.bout_summary}</p>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                <span className="bg-rose-50 text-rose-800 px-2 py-0.5 rounded">
-                  Tactical: {bout.tactical_touch_errors}
-                </span>
-                <span className="bg-amber-50 text-amber-800 px-2 py-0.5 rounded">
-                  Execution: {bout.execution_touch_errors}
-                </span>
-                {bout.verification_count > 0 ? (
-                  <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">
-                    <AlertTriangle className="w-3 h-3" /> {bout.verification_count} verify
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={deletingBoutId === bout.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    requestDeleteBout(
-                      bout.id,
-                      `${bout.fencer_name} vs. ${bout.opponent_name}`
-                    );
-                  }}
-                  title="Delete bout report"
-                  aria-label="Delete bout report"
-                  className="ml-auto p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {(() => {
+                const tac = bout.tactical_touch_errors || 0;
+                const exe = bout.execution_touch_errors || 0;
+                const errTotal = tac + exe;
+                const tacPct = errTotal > 0 ? Math.round((tac / errTotal) * 100) : 0;
+                const exePct = errTotal > 0 ? 100 - tacPct : 0;
+                return (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="bg-rose-50 text-rose-800 font-mono px-2 py-0.5 rounded tabular-nums">
+                        Tactical: {tac}{errTotal > 0 ? ` (${tacPct}%)` : ""}
+                      </span>
+                      <span className="bg-amber-50 text-amber-800 font-mono px-2 py-0.5 rounded tabular-nums">
+                        Execution: {exe}{errTotal > 0 ? ` (${exePct}%)` : ""}
+                      </span>
+                      {bout.verification_count > 0 ? (
+                        <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">
+                          <AlertTriangle className="w-3 h-3" /> {bout.verification_count} verify
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={deletingBoutId === bout.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestDeleteBout(
+                            bout.id,
+                            `${bout.fencer_name} vs. ${bout.opponent_name}`
+                          );
+                        }}
+                        title="Delete bout report"
+                        aria-label="Delete bout report"
+                        className="ml-auto p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {errTotal > 0 ? (
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden flex">
+                        <div
+                          className="bg-rose-600 h-full"
+                          style={{ width: `${tacPct}%` }}
+                          title={`Tactical: ${tac} (${tacPct}%)`}
+                        />
+                        <div
+                          className="bg-amber-500 h-full"
+                          style={{ width: `${exePct}%` }}
+                          title={`Execution: ${exe} (${exePct}%)`}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>

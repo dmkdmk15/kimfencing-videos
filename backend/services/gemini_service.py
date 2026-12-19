@@ -37,6 +37,10 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
             "quota exceeded",
             "deadline exceeded",
             "504",
+            "json_invalid",
+            "eof while parsing",
+            "unterminated string",
+            "expecting value",
         )
     )
 
@@ -160,7 +164,7 @@ class GeminiFencingService:
         side = (metadata.get("fencer_side") or "Auto").strip()
         is_auto_side = side.lower() == "auto" or not side
         visual_id = (metadata.get("visual_identifier") or "").strip() or (
-            "name typically printed on the back of their lamé; camera is often positioned behind our fencer"
+            "name typically printed on the back of their lamé and/or the side of their mask; camera is often positioned behind our fencer"
         )
         opponent_name = metadata["opponent_name"]
         opp_hand = metadata.get("opponent_handedness", "Right")
@@ -184,22 +188,24 @@ class GeminiFencingService:
         )
         fencer_id_rule = (
             f"FENCER IDENTIFICATION (AUTO-DETECT SILENTLY): Determine which fencer is {fencer_name} automatically using "
-            f"(1) the last name printed on the back of the lamé, (2) camera perspective (family videos are typically "
-            f"filmed from behind {fencer_name}), (3) handedness (compare {fencer_name}'s handedness against "
-            f"{opponent_name}'s {opp_hand}-handedness), and (4) the scoring box lights / provided final score and "
-            f"score progression. Do NOT mention or explain how you identified {fencer_name} (no boilerplate like "
-            f"'confirmed on the Right side with KIM on her lamé' or 'matching the camera angle') in bout_summary—keep "
-            f"bout_summary 100% focused on fencing tactics and execution. ONLY mention fencer identification if you are "
-            f"genuinely unsure which fencer is {fencer_name} after checking all cues, in which case briefly ask the user "
-            f"to confirm at the start of bout_summary and set needs_verification: true on ambiguous touches. "
+            f"(1) the last name printed on the back of the lamé AND/OR on the side or back of the mask, "
+            f"(2) camera perspective (family videos are typically filmed from behind {fencer_name}), "
+            f"(3) handedness (compare {fencer_name}'s handedness against {opponent_name}'s {opp_hand}-handedness), "
+            f"and (4) the scoring box lights / provided final score and score progression. Do NOT mention or explain how "
+            f"you identified {fencer_name} (no boilerplate like 'confirmed on the Right side with KIM on her lamé' or "
+            f"'matching the camera angle') in bout_summary—keep bout_summary 100% focused on fencing tactics and execution. "
+            f"ONLY mention fencer identification if you are genuinely unsure which fencer is {fencer_name} after checking "
+            f"all cues, in which case briefly ask the user to confirm at the start of bout_summary and set "
+            f"needs_verification: true on ambiguous touches. "
             if is_auto_side
             else (
                 f"FENCER IDENTIFICATION (SOFT SIDE HINT — SILENT): Treat the user-entered starting side ({side}) as a SOFT signal, "
                 f"not a hard rule—users occasionally mis-enter Left vs. Right. Cross-check stronger visual and contextual "
-                f"signals silently: (1) last name on the lamé, (2) camera perspective (typically behind {fencer_name}), "
-                f"(3) handedness, and (4) scoring box / provided scores. If visual evidence clearly contradicts the entered "
-                f"side, follow the visual evidence silently without writing identification boilerplate in bout_summary—only "
-                f"mention side identification if you are genuinely unsure which fencer is {fencer_name}. "
+                f"signals silently: (1) last name on the back of the lamé AND/OR on the side or back of the mask, "
+                f"(2) camera perspective (typically behind {fencer_name}), (3) handedness, and (4) scoring box / provided scores. "
+                f"If visual evidence clearly contradicts the entered side, follow the visual evidence silently without writing "
+                f"identification boilerplate in bout_summary—only mention side identification if you are genuinely unsure which "
+                f"fencer is {fencer_name}. "
             )
         )
         return (
@@ -320,7 +326,9 @@ class GeminiFencingService:
                         "may have missed a call, note that in action_summary and avoid misclassifying it as a tactical mistake. "
                         "Also include 1-5 key_turning_points (major tactical shifts or momentum swings with timestamps) "
                         "and 3-5 for_next_time rematch adjustments written directly to our fencer in "
-                        "'Actionable Cue Title: specific tactical and execution detail referencing timestamps' format."
+                        "'Actionable Cue Title: specific tactical and execution detail referencing timestamps' format. "
+                        "Keep each touch's action_summary crisp and concise (1-2 short sentences) so full multi-period DE "
+                        "bouts stay compact and never truncate."
                     ),
                 }
             )
@@ -328,8 +336,8 @@ class GeminiFencingService:
             if on_status:
                 on_status(f"Analyzing {total} clip(s)...")
 
-            interaction = _call_with_transient_retry(
-                lambda: client.interactions.create(
+            def _run_and_parse_bout() -> BoutAnalysisOutput:
+                interaction = client.interactions.create(
                     model=self.settings.gemini_model,
                     system_instruction=self.build_bout_system_prompt(metadata=metadata),
                     input=input_parts,
@@ -339,14 +347,17 @@ class GeminiFencingService:
                         "schema": BOUT_ANALYSIS_JSON_SCHEMA,
                     },
                     generation_config={"max_output_tokens": 65536},
-                ),
+                )
+                output_text = getattr(interaction, "output_text", None)
+                if not output_text:
+                    raise RuntimeError("Gemini returned an empty response for bout video analysis.")
+                return BoutAnalysisOutput.model_validate_json(output_text)
+
+            return _call_with_transient_retry(
+                _run_and_parse_bout,
                 label="video analysis",
                 on_status=on_status,
             )
-            output_text = getattr(interaction, "output_text", None)
-            if not output_text:
-                raise RuntimeError("Gemini returned an empty response for bout video analysis.")
-            return BoutAnalysisOutput.model_validate_json(output_text)
         finally:
             for remote_file in uploaded_files:
                 file_name = getattr(remote_file, "name", None)
@@ -460,8 +471,8 @@ class GeminiFencingService:
             + json.dumps(prompt_payload, indent=2)
         )
 
-        interaction = _call_with_transient_retry(
-            lambda: client.interactions.create(
+        def _run_and_parse_dossier() -> OpponentDossierOutput:
+            interaction = client.interactions.create(
                 model=self.settings.gemini_model,
                 system_instruction=DOSSIER_SYSTEM_PROMPT,
                 input=prompt_text,
@@ -471,14 +482,17 @@ class GeminiFencingService:
                     "schema": OPPONENT_DOSSIER_JSON_SCHEMA,
                 },
                 generation_config={"max_output_tokens": 32768},
-            ),
+            )
+            output_text = getattr(interaction, "output_text", None)
+            if not output_text:
+                raise RuntimeError("Gemini returned an empty response for scouting report synthesis.")
+            return OpponentDossierOutput.model_validate_json(output_text)
+
+        return _call_with_transient_retry(
+            _run_and_parse_dossier,
             label="scouting report update",
             on_status=on_status,
         )
-        output_text = getattr(interaction, "output_text", None)
-        if not output_text:
-            raise RuntimeError("Gemini returned an empty response for scouting report synthesis.")
-        return OpponentDossierOutput.model_validate_json(output_text)
 
     def resynthesize_bout_summary(
         self,

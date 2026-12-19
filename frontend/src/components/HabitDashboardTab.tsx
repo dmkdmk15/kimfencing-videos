@@ -20,15 +20,12 @@ const TIMEFRAMES: { value: "30d" | "90d" | "season" | "all"; label: string }[] =
   { value: "all", label: "All Time" },
 ];
 
-const TREND_COLORS = ["#E11D48", "#0369A1", "#D97706", "#059669", "#475569"];
-
 export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   const [selectedFencer, setSelectedFencer] = useState<string>(fencers[0]?.name ?? "all");
   const [timeframe, setTimeframe] = useState<"30d" | "90d" | "season" | "all">("all");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [habitMode, setHabitMode] = useState<"errors" | "positive">("errors");
 
   useEffect(() => {
     let active = true;
@@ -185,77 +182,18 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             </div>
           </section>
 
-          {/* 1. Habit Breakdown & Trend Over Time */}
+          {/* 1. Top Scoring Engines (left) & Top Leaks (right) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <section className="lg:col-span-6 bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {habitMode === "errors"
-                      ? "Recurring Habits Costing Touches"
-                      : "Top Scoring Strengths"}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {habitMode === "errors"
-                      ? "Most frequent habits leading to touches received"
-                      : "Most reliable actions leading to touches scored"}
-                  </p>
-                </div>
-                <div className="flex bg-slate-100 p-0.5 rounded-lg text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setHabitMode("errors")}
-                    className={`px-2.5 py-1 rounded-md ${
-                      habitMode === "errors" ? "bg-white text-rose-700 shadow-sm" : "text-slate-600"
-                    }`}
-                  >
-                    Leaks
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHabitMode("positive")}
-                    className={`px-2.5 py-1 rounded-md ${
-                      habitMode === "positive" ? "bg-white text-emerald-700 shadow-sm" : "text-slate-600"
-                    }`}
-                  >
-                    Strengths
-                  </button>
-                </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Top Scoring Engines</h3>
+                <p className="text-xs text-slate-500">
+                  Most reliable actions leading to touches scored
+                </p>
               </div>
 
-              {habitMode === "errors" ? (
-                metrics.habit_errors.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">No recurring leaks recorded.</p>
-                ) : (
-                  <div className="space-y-3.5">
-                    {metrics.habit_errors.map((item) => {
-                      const desc = getHabitDescription(item.habit_tag);
-                      return (
-                        <div key={item.habit_tag} className="space-y-1">
-                          <div className="flex items-baseline justify-between gap-2 text-xs">
-                            <span className="font-semibold text-slate-800">
-                              {formatEnumLabel(item.habit_tag)}
-                            </span>
-                            <span className="font-mono text-slate-600 tabular-nums shrink-0">
-                              {item.count} ({item.pct_of_touches_against}%)
-                            </span>
-                          </div>
-                          {desc ? (
-                            <p className="text-[11px] text-slate-400 leading-snug">{desc}</p>
-                          ) : null}
-                          <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-rose-600"
-                              style={{ width: `${Math.max(6, (item.count / maxHabitError) * 100)}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : metrics.positive_habits.length === 0 ? (
-                <p className="text-sm text-slate-500 py-6 text-center">No scoring strengths recorded yet.</p>
+              {metrics.positive_habits.length === 0 ? (
+                <p className="text-sm text-slate-500 py-6 text-center">No scoring engines recorded yet.</p>
               ) : (
                 <div className="space-y-3.5">
                   {metrics.positive_habits.map((item) => {
@@ -286,16 +224,44 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               )}
             </section>
 
-            {/* Trend Over Time SVG Chart */}
             <section className="lg:col-span-6 bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">
               <div>
-                <h3 className="text-base font-bold text-slate-900">Top Leaks Over Time</h3>
-                <p className="text-xs text-slate-500">Touches received by date for your most frequent leaks</p>
+                <h3 className="text-base font-bold text-slate-900">Top Leaks</h3>
+                <p className="text-xs text-slate-500">
+                  Most frequent habits leading to touches received
+                </p>
               </div>
-              <HabitTrendSvgChart
-                tags={metrics.top_error_tags}
-                series={metrics.habit_trend_series}
-              />
+
+              {metrics.habit_errors.length === 0 ? (
+                <p className="text-sm text-slate-500 py-6 text-center">No recurring leaks recorded.</p>
+              ) : (
+                <div className="space-y-3.5">
+                  {metrics.habit_errors.map((item) => {
+                    const desc = getHabitDescription(item.habit_tag);
+                    return (
+                      <div key={item.habit_tag} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-800">
+                            {formatEnumLabel(item.habit_tag)}
+                          </span>
+                          <span className="font-mono text-slate-600 tabular-nums shrink-0">
+                            {item.count} ({item.pct_of_touches_against}%)
+                          </span>
+                        </div>
+                        {desc ? (
+                          <p className="text-[11px] text-slate-400 leading-snug">{desc}</p>
+                        ) : null}
+                        <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-rose-600"
+                            style={{ width: `${Math.max(6, (item.count / maxHabitError) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           </div>
 
@@ -379,15 +345,15 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             </div>
           </section>
 
-          {/* 3. Tactical vs Execution Error Ratio Over Time */}
+          {/* 3. Tactical vs Execution Error % Over Time (Aggregated by Date) */}
           <section className="bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Tactical vs. Execution Errors
+                  Tactical vs. Execution Errors Over Time
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Wrong plan or timing (Tactical) vs. right read with a missed finish or parry (Execution)
+                  Percentage of wrong plan or timing (Tactical) vs. right read with a missed finish or parry (Execution), aggregated by date
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
@@ -400,34 +366,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               </div>
             </div>
 
-            {metrics.error_ratio_series.length === 0 ? (
-              <p className="text-sm text-slate-500 py-4 text-center">No bout timeline data available.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {metrics.error_ratio_series.map((row) => (
-                  <div key={row.bout_id} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-medium text-slate-800 truncate">{row.label}</span>
-                      <span className="font-mono text-slate-600 shrink-0 tabular-nums">
-                        T:{row.tactical} · E:{row.execution}
-                      </span>
-                    </div>
-                    <div className="h-3 rounded-full bg-slate-100 overflow-hidden flex">
-                      <div
-                        className="bg-rose-600 h-full"
-                        style={{ width: `${row.tactical_pct}%` }}
-                        title={`Tactical: ${row.tactical}`}
-                      />
-                      <div
-                        className="bg-amber-500 h-full"
-                        style={{ width: `${row.execution_pct}%` }}
-                        title={`Execution: ${row.execution}`}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <ErrorRatioTrendSvgChart series={metrics.error_ratio_series} />
           </section>
         </>
       )}
@@ -435,104 +374,120 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   );
 }
 
-interface HabitTrendSvgChartProps {
-  tags: string[];
-  series: DashboardMetrics["habit_trend_series"];
+interface ErrorRatioTrendSvgChartProps {
+  series: DashboardMetrics["error_ratio_series"];
 }
 
-function HabitTrendSvgChart({ tags, series }: HabitTrendSvgChartProps) {
-  if (tags.length === 0 || series.length === 0) {
+function ErrorRatioTrendSvgChart({ series }: ErrorRatioTrendSvgChartProps) {
+  const validSeries = series.filter((pt) => pt.tactical + pt.execution > 0);
+  if (validSeries.length === 0) {
     return (
       <div className="h-48 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-500">
-        No trend points yet for recurring habit errors.
+        No tactical or execution error trend points recorded yet.
       </div>
     );
   }
 
-  const width = 460;
-  const height = 180;
-  const padL = 28;
-  const padR = 14;
-  const padT = 14;
-  const padB = 28;
+  const width = 640;
+  const height = 200;
+  const padL = 38;
+  const padR = 18;
+  const padT = 16;
+  const padB = 30;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const maxY = Math.max(
-    2,
-    ...series.flatMap((pt) => tags.map((tag) => pt.counts[tag] ?? 0))
-  );
-
   const xForIdx = (idx: number) =>
-    series.length === 1
+    validSeries.length === 1
       ? padL + plotW / 2
-      : padL + (idx / (series.length - 1)) * plotW;
+      : padL + (idx / (validSeries.length - 1)) * plotW;
 
-  const yForVal = (val: number) => padT + plotH - (val / maxY) * plotH;
+  const yForPct = (pct: number) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+  const tacticalPoints = validSeries
+    .map((pt, idx) => `${xForIdx(idx)},${yForPct(pt.tactical_pct)}`)
+    .join(" ");
+  const executionPoints = validSeries
+    .map((pt, idx) => `${xForIdx(idx)},${yForPct(pt.execution_pct)}`)
+    .join(" ");
 
   return (
     <div className="space-y-3">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-44 overflow-visible"
+        className="w-full h-48 overflow-visible"
         role="img"
-        aria-label="Habit error trends over time"
+        aria-label="Tactical vs Execution error percentage over time by date"
       >
-        {[0, Math.ceil(maxY / 2), maxY].map((tick) => {
-          const y = yForVal(tick);
+        {[0, 25, 50, 75, 100].map((tick) => {
+          const y = yForPct(tick);
           return (
             <g key={tick}>
-              <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#E2E8F0" strokeDasharray="3 3" />
-              <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748B" fontFamily="monospace">
-                {tick}
+              <line
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+                stroke={tick === 50 ? "#CBD5E1" : "#E2E8F0"}
+                strokeDasharray="3 3"
+              />
+              <text
+                x={padL - 8}
+                y={y + 3}
+                textAnchor="end"
+                fontSize="10"
+                fill="#64748B"
+                fontFamily="monospace"
+              >
+                {tick}%
               </text>
             </g>
           );
         })}
 
-        {tags.map((tag, tagIdx) => {
-          const color = TREND_COLORS[tagIdx % TREND_COLORS.length];
-          const points = series
-            .map((pt, idx) => `${xForIdx(idx)},${yForVal(pt.counts[tag] ?? 0)}`)
-            .join(" ");
-          return (
-            <g key={tag}>
-              {series.length > 1 ? (
-                <polyline
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={points}
-                />
-              ) : null}
-              {series.map((pt, idx) => (
-                <circle
-                  key={`${tag}-${pt.bout_id}`}
-                  cx={xForIdx(idx)}
-                  cy={yForVal(pt.counts[tag] ?? 0)}
-                  r="3.5"
-                  fill={color}
-                >
-                  <title>{`${pt.label} · ${formatEnumLabel(tag)}: ${pt.counts[tag] ?? 0}`}</title>
-                </circle>
-              ))}
-            </g>
-          );
-        })}
+        {validSeries.length > 1 ? (
+          <>
+            <polyline
+              fill="none"
+              stroke="#E11D48"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={tacticalPoints}
+            />
+            <polyline
+              fill="none"
+              stroke="#D97706"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={executionPoints}
+            />
+          </>
+        ) : null}
 
-        {series.map((pt, idx) => {
-          if (series.length > 6 && idx !== 0 && idx !== series.length - 1 && idx % 2 !== 0) {
+        {validSeries.map((pt, idx) => (
+          <g key={pt.bout_id}>
+            <circle cx={xForIdx(idx)} cy={yForPct(pt.tactical_pct)} r="4" fill="#E11D48">
+              <title>{`${pt.label} · Tactical: ${pt.tactical_pct}% (${pt.tactical})`}</title>
+            </circle>
+            <circle cx={xForIdx(idx)} cy={yForPct(pt.execution_pct)} r="4" fill="#D97706">
+              <title>{`${pt.label} · Execution: ${pt.execution_pct}% (${pt.execution})`}</title>
+            </circle>
+          </g>
+        ))}
+
+        {validSeries.map((pt, idx) => {
+          if (validSeries.length > 8 && idx !== 0 && idx !== validSeries.length - 1 && idx % 2 !== 0) {
             return null;
           }
           return (
             <text
-              key={pt.bout_id}
+              key={`x-${pt.bout_id}`}
               x={xForIdx(idx)}
               y={height - 6}
               textAnchor="middle"
-              fontSize="9"
+              fontSize="10"
               fill="#64748B"
               fontFamily="monospace"
             >
@@ -542,19 +497,15 @@ function HabitTrendSvgChart({ tags, series }: HabitTrendSvgChartProps) {
         })}
       </svg>
 
-      <div className="flex flex-wrap gap-2">
-        {tags.map((tag, idx) => (
-          <span
-            key={tag}
-            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md"
-          >
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: TREND_COLORS[idx % TREND_COLORS.length] }}
-            />
-            {formatEnumLabel(tag)}
-          </span>
-        ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-md">
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
+          Tactical %
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-md">
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-600" />
+          Execution %
+        </span>
       </div>
     </div>
   );
