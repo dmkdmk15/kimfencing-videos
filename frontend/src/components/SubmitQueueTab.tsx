@@ -16,10 +16,12 @@ import {
   createOpponent,
   createPickerSession,
   deleteJob,
+  listBouts,
   pollPickerSession,
   retryJob,
   uploadLocalBoutVideos,
 } from "../api";
+import { validateDePeriodScores, validatePoolScore } from "../scoreValidation";
 import type {
   AnalysisJob,
   BoutMetadataPayload,
@@ -58,7 +60,7 @@ const PIPELINE_STEPS: { key: JobStatus; label: string }[] = [
   { key: "downloaded", label: "Downloaded (Queued)" },
   { key: "compressing", label: "Compressing" },
   { key: "analyzing", label: "Analyzing" },
-  { key: "updating_dossier", label: "Updating Dossier" },
+  { key: "updating_dossier", label: "Updating Report" },
   { key: "complete", label: "Complete" },
 ];
 
@@ -106,9 +108,77 @@ export function SubmitQueueTab({
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>("");
   const [fencerSide, setFencerSide] = useState<"Left" | "Right">("Left");
   const [tournamentName, setTournamentName] = useState<string>("");
+  const [savedRecentTournaments, setSavedRecentTournaments] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("kimfencing_recent_tournaments");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [boutTournaments, setBoutTournaments] = useState<string[]>([]);
   const [eventType, setEventType] = useState<(typeof EVENT_TYPES)[number]>("Y14");
   const [round, setRound] = useState<(typeof ROUNDS)[number]>("Pools");
   const [boutDate, setBoutDate] = useState<string>(getTodayIso());
+
+  const extractTournamentName = (raw?: string | null): string => {
+    if (!raw) return "";
+    return raw.split("·")[0]?.trim() ?? "";
+  };
+
+  useEffect(() => {
+    let active = true;
+    listBouts({})
+      .then((bouts) => {
+        if (!active) return;
+        const names = bouts
+          .map((b) => extractTournamentName(b.tournament_event))
+          .filter(Boolean);
+        setBoutTournaments(names);
+      })
+      .catch(() => {
+        // Non-critical convenience list
+      });
+    return () => {
+      active = false;
+    };
+  }, [jobs.length]);
+
+  const recentTournaments = useMemo(() => {
+    const jobNames = jobs
+      .map((j) => extractTournamentName(j.metadata?.tournament_event))
+      .filter(Boolean);
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const name of [...savedRecentTournaments, ...jobNames, ...boutTournaments]) {
+      const cleaned = name.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(cleaned);
+        if (result.length >= 5) break;
+      }
+    }
+    return result;
+  }, [savedRecentTournaments, jobs, boutTournaments]);
+
+  const rememberTournament = (name: string) => {
+    const cleaned = name.trim();
+    if (!cleaned) return;
+    setSavedRecentTournaments((prev) => {
+      const next = [cleaned, ...prev.filter((t) => t.toLowerCase() !== cleaned.toLowerCase())].slice(0, 5);
+      try {
+        window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Optional score fields (Fencer's score first)
   const [poolScore, setPoolScore] = useState<string>("");
@@ -174,7 +244,25 @@ export function SubmitQueueTab({
     return `${finalVal}; ${periods.map((p) => `${p.label} ${p.value}`).join(", ")}`;
   }
 
+  const [scoreSubmitAttempted, setScoreSubmitAttempted] = useState(false);
+
+  const poolScoreError = useMemo(
+    () => (isDeRound ? null : validatePoolScore(poolScore)),
+    [isDeRound, poolScore]
+  );
+
+  const deScoreErrors = useMemo(
+    () =>
+      isDeRound
+        ? validateDePeriodScores(p1Score, p2Score, p3Score, eventType, scoreSubmitAttempted)
+        : { p1: null, p2: null, p3: null, summary: null },
+    [isDeRound, p1Score, p2Score, p3Score, eventType, scoreSubmitAttempted]
+  );
+
+  const hasScoreError = isDeRound ? Boolean(deScoreErrors.summary) : Boolean(poolScoreError);
+
   function validateForm(): BoutMetadataPayload | null {
+    setScoreSubmitAttempted(true);
     if (!fencerName.trim()) {
       setErrorMsg("Please choose a fencer.");
       return null;
@@ -187,7 +275,21 @@ export function SubmitQueueTab({
       setErrorMsg("Please enter the tournament name (e.g., Dec SYC).");
       return null;
     }
+    if (isDeRound) {
+      const checked = validateDePeriodScores(p1Score, p2Score, p3Score, eventType, true);
+      if (checked.summary) {
+        setErrorMsg("Please fix the highlighted score error(s) before submitting.");
+        return null;
+      }
+    } else {
+      const checkedPool = validatePoolScore(poolScore);
+      if (checkedPool) {
+        setErrorMsg("Please fix the highlighted score error before submitting.");
+        return null;
+      }
+    }
     setErrorMsg(null);
+    rememberTournament(tournamentName);
     return {
       fencer_name: fencerName.trim(),
       opponent_name: selectedOpponent.name,
@@ -354,10 +456,10 @@ export function SubmitQueueTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Enter bout details */}
+      {/* Left: Bout Details */}
       <section className="lg:col-span-7 bg-white border border-strip-hairline rounded-2xl p-5 sm:p-6 shadow-sm">
         <h2 className="text-lg font-bold tracking-tight text-slate-900 mb-5">
-          Enter bout details
+          Bout Details
         </h2>
 
         {errorMsg ? (
@@ -573,56 +675,91 @@ export function SubmitQueueTab({
           </div>
 
           {/* Tournament Name, Event Type, and Round in One Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
-              <label htmlFor="tournament-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Tournament Name
-              </label>
-              <input
-                id="tournament-input"
-                type="text"
-                value={tournamentName}
-                onChange={(e) => setTournamentName(e.target.value)}
-                placeholder="e.g., Dec SYC"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-6">
+                <label htmlFor="tournament-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Tournament Name
+                </label>
+                <input
+                  id="tournament-input"
+                  type="text"
+                  list="recent-tournaments-list"
+                  value={tournamentName}
+                  onChange={(e) => setTournamentName(e.target.value)}
+                  placeholder="e.g., Dec SYC"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                />
+                {recentTournaments.length > 0 ? (
+                  <datalist id="recent-tournaments-list">
+                    {recentTournaments.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                ) : null}
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="event-type-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Event Type
+                </label>
+                <select
+                  id="event-type-select"
+                  value={eventType}
+                  onChange={(e) => setEventType(e.target.value as (typeof EVENT_TYPES)[number])}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                >
+                  {EVENT_TYPES.map((ev) => (
+                    <option key={ev} value={ev}>
+                      {ev}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="round-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Round
+                </label>
+                <select
+                  id="round-select"
+                  value={round}
+                  onChange={(e) => setRound(e.target.value as (typeof ROUNDS)[number])}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                >
+                  {ROUNDS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="sm:col-span-3">
-              <label htmlFor="event-type-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Event Type
-              </label>
-              <select
-                id="event-type-select"
-                value={eventType}
-                onChange={(e) => setEventType(e.target.value as (typeof EVENT_TYPES)[number])}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              >
-                {EVENT_TYPES.map((ev) => (
-                  <option key={ev} value={ev}>
-                    {ev}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-3">
-              <label htmlFor="round-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Round
-              </label>
-              <select
-                id="round-select"
-                value={round}
-                onChange={(e) => setRound(e.target.value as (typeof ROUNDS)[number])}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              >
-                {ROUNDS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {recentTournaments.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-0.5">
+                  Recent:
+                </span>
+                {recentTournaments.map((t) => {
+                  const isSelected = tournamentName.trim().toLowerCase() === t.toLowerCase();
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTournamentName(t)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                        isSelected
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           {/* Optional Score(s): 3 Period inputs for DE rounds, 1 Final Score input for Pools */}
@@ -645,10 +782,23 @@ export function SubmitQueueTab({
                     id="p1-score-input"
                     type="text"
                     value={p1Score}
-                    onChange={(e) => setP1Score(e.target.value)}
+                    onChange={(e) => {
+                      setP1Score(e.target.value);
+                      setScoreSubmitAttempted(false);
+                    }}
                     placeholder="e.g., 5-3"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    aria-invalid={Boolean(deScoreErrors.p1)}
+                    className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                      deScoreErrors.p1
+                        ? "border-rose-400 focus:ring-rose-500"
+                        : "border-slate-300 focus:ring-sky-600"
+                    }`}
                   />
+                  {deScoreErrors.p1 ? (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                      {deScoreErrors.p1}
+                    </p>
+                  ) : null}
                 </div>
                 <div>
                   <label htmlFor="p2-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -658,10 +808,23 @@ export function SubmitQueueTab({
                     id="p2-score-input"
                     type="text"
                     value={p2Score}
-                    onChange={(e) => setP2Score(e.target.value)}
+                    onChange={(e) => {
+                      setP2Score(e.target.value);
+                      setScoreSubmitAttempted(false);
+                    }}
                     placeholder="e.g., 10-6"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    aria-invalid={Boolean(deScoreErrors.p2)}
+                    className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                      deScoreErrors.p2
+                        ? "border-rose-400 focus:ring-rose-500"
+                        : "border-slate-300 focus:ring-sky-600"
+                    }`}
                   />
+                  {deScoreErrors.p2 ? (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                      {deScoreErrors.p2}
+                    </p>
+                  ) : null}
                 </div>
                 <div>
                   <label htmlFor="p3-score-input" className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -671,10 +834,23 @@ export function SubmitQueueTab({
                     id="p3-score-input"
                     type="text"
                     value={p3Score}
-                    onChange={(e) => setP3Score(e.target.value)}
-                    placeholder="e.g., 15-9"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    onChange={(e) => {
+                      setP3Score(e.target.value);
+                      setScoreSubmitAttempted(false);
+                    }}
+                    placeholder={eventType === "Y10" ? "e.g., 10-6" : "e.g., 15-9"}
+                    aria-invalid={Boolean(deScoreErrors.p3)}
+                    className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                      deScoreErrors.p3
+                        ? "border-rose-400 focus:ring-rose-500"
+                        : "border-slate-300 focus:ring-sky-600"
+                    }`}
                   />
+                  {deScoreErrors.p3 ? (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                      {deScoreErrors.p3}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -692,10 +868,23 @@ export function SubmitQueueTab({
                 id="pool-score-input"
                 type="text"
                 value={poolScore}
-                onChange={(e) => setPoolScore(e.target.value)}
+                onChange={(e) => {
+                  setPoolScore(e.target.value);
+                  setScoreSubmitAttempted(false);
+                }}
                 placeholder="e.g., 5-3"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                aria-invalid={Boolean(poolScoreError)}
+                className={`w-full min-h-[44px] rounded-xl border bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                  poolScoreError
+                    ? "border-rose-400 focus:ring-rose-500"
+                    : "border-slate-300 focus:ring-sky-600"
+                }`}
               />
+              {poolScoreError ? (
+                <p className="mt-1 text-xs font-medium text-rose-600">
+                  {poolScoreError}
+                </p>
+              ) : null}
             </div>
           )}
 
@@ -703,7 +892,7 @@ export function SubmitQueueTab({
           <div className="pt-2 space-y-3">
             <button
               type="button"
-              disabled={submitting || Boolean(activePicker)}
+              disabled={submitting || Boolean(activePicker) || hasScoreError}
               onClick={() => void handleStartPicker()}
               className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-xl bg-white border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-[0.99] disabled:opacity-60 transition"
             >
@@ -844,7 +1033,9 @@ export function SubmitQueueTab({
                           : "bg-sky-100 text-sky-800"
                       }`}
                     >
-                      {job.status.replace("_", " ")}
+                      {job.status === "updating_dossier"
+                        ? "updating report"
+                        : job.status.replace("_", " ")}
                     </span>
                   </div>
 
@@ -910,7 +1101,7 @@ export function SubmitQueueTab({
                         className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
                       >
                         <RefreshCw className="w-3 h-3" />
-                        {job.bout_id ? "Retry Dossier" : "Retry Analysis"}
+                        {job.bout_id ? "Retry Report" : "Retry Analysis"}
                       </button>
                     ) : null}
                     <button

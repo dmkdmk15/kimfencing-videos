@@ -263,3 +263,23 @@ export async function resynthesizeOpponentDossier(opponentId: number): Promise<O
   );
   return data.scouting_card;
 }
+
+export async function deleteOpponentDossier(opponentId: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/opponents/${opponentId}/dossier`, {
+    method: "DELETE",
+  });
+}
+
+export async function emailBoutReport(boutId: string): Promise<{ ok: boolean; sent_to: string }> {
+  return apiFetch<{ ok: boolean; sent_to: string }>(
+    `/api/bouts/${encodeURIComponent(boutId)}/email`,
+    { method: "POST" }
+  );
+}
+
+export async function emailScoutingReport(opponentId: number): Promise<{ ok: boolean; sent_to: string }> {
+  return apiFetch<{ ok: boolean; sent_to: string }>(
+    `/api/opponents/${opponentId}/email`,
+    { method: "POST" }
+  );
+}

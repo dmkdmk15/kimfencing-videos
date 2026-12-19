@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   deleteBout,
+  emailBoutReport,
   getBoutDetail,
   listBouts,
   patchBoutMetadata,
@@ -24,6 +25,7 @@ import {
   resynthesizeBoutDossier,
 } from "../api";
 import { ScoreProgressionChart } from "./ScoreProgressionChart";
+import { validateCombinedScoreString } from "../scoreValidation";
 import {
   formatEnumLabel,
   HABIT_TAG_OPTIONS,
@@ -98,43 +100,6 @@ interface BoutLibraryTabProps {
   onDataChanged: () => Promise<void>;
 }
 
-function formatBoutReportForEmail(bout: BoutDetail): string {
-  const scoreLabel = bout.final_score || `${bout.touches_for}-${bout.touches_against}`;
-  const outcomeLabel = bout.outcome === "W" ? "WIN" : bout.outcome === "L" ? "LOSS" : "";
-  const lines: string[] = [
-    `BOUT REPORT: ${bout.fencer_name} vs. ${bout.opponent_name} (${bout.opponent_handedness}-Handed)`,
-    `${bout.tournament_event} · ${bout.bout_date}${scoreLabel ? ` · ${scoreLabel}` : ""}${outcomeLabel ? ` (${outcomeLabel})` : ""}`,
-    "",
-    "EXECUTIVE SUMMARY:",
-    bout.bout_summary,
-  ];
-  if (bout.key_turning_points && bout.key_turning_points.length > 0) {
-    lines.push("", "KEY TOUCHES:");
-    bout.key_turning_points.forEach((item) => lines.push(`- ${item}`));
-  }
-  if (bout.for_next_time && bout.for_next_time.length > 0) {
-    lines.push("", "FOR NEXT TIME:");
-    bout.for_next_time.forEach((item) => lines.push(`- ${item}`));
-  }
-  if (bout.what_worked.length > 0) {
-    lines.push("", "WHAT WORKED:");
-    bout.what_worked.forEach((item) => lines.push(`- ${item}`));
-  }
-  if (bout.opponent_adjustments.length > 0) {
-    lines.push("", "OPPONENT ADJUSTMENTS:");
-    bout.opponent_adjustments.forEach((item) => lines.push(`- ${item}`));
-  }
-  if (bout.tactical_mistakes.length > 0) {
-    lines.push("", "TACTICAL MISTAKES:");
-    bout.tactical_mistakes.forEach((item) => lines.push(`- ${item}`));
-  }
-  if (bout.execution_errors.length > 0) {
-    lines.push("", "EXECUTION ERRORS:");
-    bout.execution_errors.forEach((item) => lines.push(`- ${item}`));
-  }
-  return lines.join("\n");
-}
-
 function isPoolEvent(tournamentEvent: string): boolean {
   return /\bpools?\b/i.test(tournamentEvent);
 }
@@ -142,7 +107,6 @@ function isPoolEvent(tournamentEvent: string): boolean {
 export function BoutLibraryTab({
   fencers,
   opponents,
-  userEmail,
   selectedBoutId,
   onSelectBout,
   onOpenOpponent,
@@ -256,9 +220,15 @@ export function BoutLibraryTab({
     setEditingMeta(true);
   }
 
+  const editScoreError = useMemo(
+    () => (editingMeta ? validateCombinedScoreString(editScore, editRound, editEventType) : null),
+    [editingMeta, editScore, editRound, editEventType]
+  );
+
   async function handleSaveMetadata() {
     if (!boutDetail) return;
     if (!editTournamentName.trim() || !editOpponent.trim()) return;
+    if (validateCombinedScoreString(editScore, editRound, editEventType)) return;
     setSavingMeta(true);
     try {
       const updated = await patchBoutMetadata(boutDetail.id, {
@@ -372,6 +342,23 @@ export function BoutLibraryTab({
     </div>
   ) : null;
 
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  async function handleEmailBout() {
+    if (!boutDetail) return;
+    setSendingEmail(true);
+    setEmailError(null);
+    try {
+      const res = await emailBoutReport(boutDetail.id);
+      setStatusMessage(`HTML Bout Report emailed to ${res.sent_to}!`);
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : "Could not send email.");
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+
   if (selectedBoutId) {
     return (
       <div className="space-y-4">
@@ -386,15 +373,19 @@ export function BoutLibraryTab({
 
           {boutDetail ? (
             <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={`mailto:${encodeURIComponent(userEmail)}?subject=${encodeURIComponent(
-                  `Bout Report: ${boutDetail.fencer_name} vs. ${boutDetail.opponent_name} (${boutDetail.tournament_event})`
-                )}&body=${encodeURIComponent(formatBoutReportForEmail(boutDetail))}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              <button
+                type="button"
+                disabled={sendingEmail}
+                onClick={() => void handleEmailBout()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
               >
-                <Mail className="w-3.5 h-3.5 text-slate-600" />
-                Email Report
-              </a>
+                {sendingEmail ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600" />
+                ) : (
+                  <Mail className="w-3.5 h-3.5 text-slate-600" />
+                )}
+                {sendingEmail ? "Sending..." : "Email Report"}
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenOpponent(boutDetail.opponent_id)}
@@ -421,6 +412,12 @@ export function BoutLibraryTab({
             </div>
           ) : null}
         </div>
+
+        {emailError ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+            {emailError}
+          </div>
+        ) : null}
 
         {statusMessage ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center gap-2">
@@ -581,9 +578,19 @@ export function BoutLibraryTab({
                         type="text"
                         value={editScore}
                         onChange={(e) => setEditScore(e.target.value)}
-                        placeholder="e.g., 15-11"
-                        className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono"
+                        placeholder={editRound === "Pools" ? "e.g., 5-3" : "e.g., 15-11"}
+                        aria-invalid={Boolean(editScoreError)}
+                        className={`w-full min-h-[40px] rounded-xl border bg-white px-3 text-sm font-mono focus:outline-none focus:ring-2 ${
+                          editScoreError
+                            ? "border-rose-400 focus:ring-rose-500"
+                            : "border-slate-300 focus:ring-sky-600"
+                        }`}
                       />
+                      {editScoreError ? (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600 leading-snug">
+                          {editScoreError}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -597,7 +604,7 @@ export function BoutLibraryTab({
                     </button>
                     <button
                       type="button"
-                      disabled={savingMeta}
+                      disabled={savingMeta || Boolean(editScoreError)}
                       onClick={() => void handleSaveMetadata()}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >

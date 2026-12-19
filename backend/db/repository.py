@@ -191,6 +191,7 @@ class FencingRepositoryProtocol(Protocol):
     ) -> dict[str, Any]: ...
     def get_opponent_dossier_row(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
     def upsert_opponent_dossier(self, opponent_id: int, dossier: OpponentDossierOutput) -> dict[str, Any]: ...
+    def delete_opponent_dossier(self, opponent_id: int) -> bool: ...
     def get_opponent_scouting_card(self, opponent_id: int) -> Optional[dict[str, Any]]: ...
     def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]: ...
 
@@ -1445,6 +1446,14 @@ class SQLiteFencingRepository:
             )
             conn.execute("UPDATE opponents SET updated_at = ? WHERE id = ?", (now, opponent_id))
         return self.get_opponent_dossier_row(opponent_id)  # type: ignore[return-value]
+
+    def delete_opponent_dossier(self, opponent_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM opponent_dossiers WHERE opponent_id = ?",
+                (opponent_id,),
+            )
+            return cur.rowcount > 0
 
     def list_bouts_for_opponent(self, opponent_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:

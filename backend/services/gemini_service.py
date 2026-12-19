@@ -76,10 +76,16 @@ def _call_with_transient_retry(
 
 DOSSIER_SYSTEM_PROMPT = (
     "You are an expert foil fencing coach maintaining a living opponent scouting dossier. "
-    "Given the opponent's previous scouting dossier (if any) and the newly analyzed bout JSON, "
-    "synthesize an updated, concise, phone-readable 1-page scouting report that tracks how the "
-    "opponent has evolved, what has consistently worked against them, recurring traps to avoid, "
-    "and 3-5 concrete rematch cues."
+    "Given the opponent's previous scouting dossier (if any), their chronological bout history, "
+    "and the newly analyzed bout JSON, synthesize an updated, concise, phone-readable 1-page scouting report "
+    "that tracks how the opponent has evolved, what has consistently worked against them, recurring traps to avoid, "
+    "and 3-5 concrete rematch cues. "
+    "CRITICAL RECENCY & TREND RULES: When synthesizing across multiple bouts, always weight more recent bouts "
+    "more heavily than older bouts—your opponent_style_profile, traps_to_avoid, and rematch_game_plan must reflect "
+    "how this opponent fences RIGHT NOW, not outdated habits from earlier bouts. In evolution_and_adjustments, "
+    "explicitly flag any emerging trends, tactical shifts, or changes in approach/behavior between earlier and more "
+    "recent bouts (e.g., new actions they added, adjustments after prior losses, shifts in tempo/distance/preparation, "
+    "or old habits that have faded vs. intensified), citing bout dates or tournaments."
 )
 
 
@@ -129,8 +135,15 @@ class GeminiFencingService:
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
         return (
             f"You are an expert foil fencing tactical analyst. Analyze both the visual action AND the audio track "
-            f"of the uploaded bout video(s) for {fencer_name} (starting on the {side}, {visual_id}) against "
+            f"of the uploaded bout video(s) for {fencer_name} (user-indicated starting side: {side}, {visual_id}) against "
             f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
+            f"FENCER IDENTIFICATION (SOFT SIDE HINT): Treat the user-entered starting side ({side}) as a SOFT signal, "
+            f"not a hard rule—users occasionally mis-enter Left vs. Right. Always cross-check stronger visual and contextual "
+            f"signals first: (1) the last name printed on the back of the lamé, (2) camera perspective (family videos are "
+            f"typically filmed from behind {fencer_name}), (3) handedness (e.g., if one fencer is right-handed and the other "
+            f"is left-handed), and (4) the scoring box / provided final and period scores. If the visual evidence clearly "
+            f"contradicts the user-entered side, trust the visual evidence to track {fencer_name} accurately and briefly note "
+            f"the side correction in bout_summary. "
             f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
             f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry). "
@@ -295,6 +308,7 @@ class GeminiFencingService:
             "previous_scouting_dossier": previous_dossier_payload,
             "bouts_history_chronological": [
                 {
+                    "recency_rank": len(all_bouts_summary) - idx,  # 1 = most recent bout
                     "bout_date": b["bout_date"],
                     "fencer_name": b["fencer_name"],
                     "tournament_event": b["tournament_event"],
@@ -302,8 +316,9 @@ class GeminiFencingService:
                     "touches_for": b["touches_for"],
                     "touches_against": b["touches_against"],
                     "outcome": b.get("outcome"),
+                    "bout_summary": b.get("bout_summary", ""),
                 }
-                for b in reversed(all_bouts_summary)
+                for idx, b in enumerate(reversed(all_bouts_summary))
             ],
             "latest_bout_full_analysis": {
                 "bout_date": latest_bout["bout_date"],
@@ -336,7 +351,10 @@ class GeminiFencingService:
         }
 
         prompt_text = (
-            "Synthesize an updated 1-page living opponent scouting report from the JSON below.\n\n"
+            "Synthesize an updated 1-page living opponent scouting report from the JSON below. "
+            "Weight more recent bouts (lower recency_rank, especially latest_bout_full_analysis) more heavily "
+            "when describing current style and rematch cues, and explicitly call out any behavioral trends, "
+            "adaptations, or changes in approach across bouts over time.\n\n"
             + json.dumps(prompt_payload, indent=2)
         )
 
@@ -352,10 +370,10 @@ class GeminiFencingService:
                 },
                 generation_config={"max_output_tokens": 32768},
             ),
-            label="dossier update",
+            label="scouting report update",
             on_status=on_status,
         )
         output_text = getattr(interaction, "output_text", None)
         if not output_text:
-            raise RuntimeError("Gemini returned an empty response for opponent dossier synthesis.")
+            raise RuntimeError("Gemini returned an empty response for scouting report synthesis.")
         return OpponentDossierOutput.model_validate_json(output_text)

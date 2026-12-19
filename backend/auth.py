@@ -26,6 +26,7 @@ OAUTH_SCOPES = [
     "email",
     "profile",
     "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
 ]
 
 SESSION_COOKIE_NAME = "kf_session"

@@ -388,11 +388,11 @@ class TwoStagePipeline:
             if job_id in self._cancelled_job_ids:
                 return
 
-            # 3. Living Opponent Dossier Updater (Schema B)
+            # 3. Living Opponent Scouting Report Updater (Schema B)
             self.repo.update_job(
                 job_id,
                 status="updating_dossier",
-                status_detail=f"Updating living scouting dossier for {bout['opponent_name']}...",
+                status_detail=f"Updating scouting report for {bout['opponent_name']}...",
                 clear_error=True,
             )
             await self.resynthesize_opponent_dossier(
@@ -411,7 +411,7 @@ class TwoStagePipeline:
             self.repo.update_job(
                 job_id,
                 status="complete",
-                status_detail="Analysis & Scouting Dossier complete",
+                status_detail="Analysis & Scouting Report complete",
                 local_files=[],
                 clear_error=True,
             )
@@ -431,7 +431,7 @@ class TwoStagePipeline:
                 job_id,
                 status="failed",
                 status_detail=(
-                    "Bout saved — Dossier update failed (ready to retry)"
+                    "Bout saved — Scouting Report update failed (ready to retry)"
                     if has_saved_bout
                     else "Analysis failed — ready to retry"
                 ),
@@ -444,6 +444,7 @@ class TwoStagePipeline:
         opponent_id: int,
         latest_bout: Optional[dict[str, Any]] = None,
         on_status: Optional[Any] = None,
+        ignore_existing_dossier: bool = False,
     ) -> dict[str, Any]:
         card = self.repo.get_opponent_scouting_card(opponent_id)
         if not card:
@@ -459,7 +460,7 @@ class TwoStagePipeline:
         dossier_output = await asyncio.to_thread(
             self.gemini_service.synthesize_opponent_dossier,
             opponent=card["opponent"],
-            existing_dossier=card["dossier"],
+            existing_dossier=None if ignore_existing_dossier else card["dossier"],
             latest_bout=target_bout,
             all_bouts_summary=all_bouts,
             top_tendencies=card["top_tendencies"],
@@ -469,3 +470,15 @@ class TwoStagePipeline:
         updated_card = self.repo.get_opponent_scouting_card(opponent_id)
         assert updated_card is not None
         return updated_card
+
+    async def reconcile_opponent_dossier_after_bout_delete(self, opponent_id: int) -> str:
+        """Re-synthesize an opponent's scouting report from remaining bouts, or delete it if none remain."""
+        card = self.repo.get_opponent_scouting_card(opponent_id)
+        if not card or not card.get("bouts"):
+            self.repo.delete_opponent_dossier(opponent_id)
+            return "deleted"
+        await self.resynthesize_opponent_dossier(
+            opponent_id=opponent_id,
+            ignore_existing_dossier=True,
+        )
+        return "updated"

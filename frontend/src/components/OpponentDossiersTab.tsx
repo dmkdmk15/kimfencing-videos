@@ -7,8 +7,9 @@ import {
   Mail,
   Search,
   Target,
+  Trash2,
 } from "lucide-react";
-import { getOpponentScoutingCard } from "../api";
+import { deleteOpponentDossier, emailScoutingReport, getOpponentScoutingCard } from "../api";
 import { formatEnumLabel, type OpponentScoutingCard, type OpponentSummary } from "../types";
 
 interface OpponentDossiersTabProps {
@@ -29,6 +30,16 @@ function parseOpponentName(fullName: string): { last: string; firstMiddle: strin
   const last = parts[parts.length - 1];
   const firstMiddle = parts.slice(0, -1).join(" ");
   return { last, firstMiddle, display: `${last}, ${firstMiddle}` };
+}
+
+function getH2hPillClass(recordLabel: string): string {
+  const [wStr, lStr] = (recordLabel || "0-0").split("-");
+  const wins = Number.parseInt(wStr ?? "0", 10) || 0;
+  const losses = Number.parseInt(lStr ?? "0", 10) || 0;
+  if (wins > losses) return "bg-emerald-100 text-emerald-800";
+  if (wins < losses) return "bg-rose-100 text-rose-800";
+  if (wins > 0) return "bg-amber-100 text-amber-800";
+  return "bg-slate-100 text-slate-700";
 }
 
 function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
@@ -76,21 +87,24 @@ function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
 
 export function OpponentDossiersTab({
   opponents,
-  userEmail,
   selectedOpponentId,
   onSelectOpponent,
   onOpenBout,
+  onRefreshOpponents,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [handednessFilter, setHandednessFilter] = useState<"" | "Right" | "Left">("");
   const [card, setCard] = useState<OpponentScoutingCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [deletingOpponentId, setDeletingOpponentId] = useState<number | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const filteredOpponents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return opponents
       .filter((opp) => {
+        if (!opp.dossier_updated_at) return false;
         if (handednessFilter && opp.handedness !== handednessFilter) return false;
         if (q) {
           const parsed = parseOpponentName(opp.name);
@@ -149,6 +163,79 @@ export function OpponentDossiersTab({
     }
   }
 
+  async function confirmDeleteScoutingReport() {
+    if (!confirmDeleteTarget) return;
+    const { id } = confirmDeleteTarget;
+    setConfirmDeleteTarget(null);
+    setDeletingOpponentId(id);
+    try {
+      await deleteOpponentDossier(id);
+      if (selectedOpponentId === id) {
+        onSelectOpponent(null);
+      }
+      await onRefreshOpponents();
+    } finally {
+      setDeletingOpponentId(null);
+    }
+  }
+
+  const deleteConfirmModal = confirmDeleteTarget ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
+      onClick={() => setConfirmDeleteTarget(null)}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="space-y-1.5">
+          <h3 className="text-base font-bold text-slate-900">Delete Scouting Report?</h3>
+          <p className="text-sm text-slate-600">
+            Are you sure you want to delete the scouting report for{" "}
+            <span className="font-semibold text-slate-900">{confirmDeleteTarget.name}</span>?
+            Underlying bout reports will remain in your Bout Library.
+          </p>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteTarget(null)}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirmDeleteScoutingReport()}
+            className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+          >
+            Delete Report
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  async function handleEmailScoutingReport() {
+    if (!card) return;
+    setSendingEmail(true);
+    setEmailStatus(null);
+    setEmailError(null);
+    try {
+      const res = await emailScoutingReport(card.opponent.id);
+      setEmailStatus(`HTML Scouting Report emailed to ${res.sent_to}!`);
+      window.setTimeout(() => setEmailStatus(null), 5000);
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : "Could not send email.");
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+
   if (selectedOpponentId) {
     return (
       <div className="space-y-4">
@@ -163,15 +250,19 @@ export function OpponentDossiersTab({
 
           {card ? (
             <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={`mailto:${encodeURIComponent(userEmail)}?subject=${encodeURIComponent(
-                  `Scouting Report: ${card.opponent.name} (${card.opponent.handedness}-Handed Foil)`
-                )}&body=${encodeURIComponent(formatScoutingCardForClipboard(card))}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              <button
+                type="button"
+                disabled={sendingEmail}
+                onClick={() => void handleEmailScoutingReport()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
               >
-                <Mail className="w-3.5 h-3.5 text-slate-600" />
-                Email Report
-              </a>
+                {sendingEmail ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600" />
+                ) : (
+                  <Mail className="w-3.5 h-3.5 text-slate-600" />
+                )}
+                {sendingEmail ? "Sending..." : "Email Report"}
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCopyCard()}
@@ -180,9 +271,36 @@ export function OpponentDossiersTab({
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? "Copied!" : "Copy Report"}
               </button>
+              <button
+                type="button"
+                disabled={deletingOpponentId === card.opponent.id}
+                onClick={() =>
+                  setConfirmDeleteTarget({
+                    id: card.opponent.id,
+                    name: card.opponent.name,
+                  })
+                }
+                title="Delete scouting report"
+                aria-label="Delete scouting report"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
           ) : null}
         </div>
+
+        {emailStatus ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{emailStatus}</span>
+          </div>
+        ) : null}
+        {emailError ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+            {emailError}
+          </div>
+        ) : null}
 
         {loadingCard || !card ? (
           <div className="bg-white border border-strip-hairline rounded-2xl p-12 flex items-center justify-center text-slate-500 gap-2">
@@ -208,12 +326,16 @@ export function OpponentDossiersTab({
                 </div>
 
                 <div className="text-right">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     Head-to-Head
                   </p>
-                  <p className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                  <span
+                    className={`inline-block font-mono text-xl font-bold tabular-nums px-3 py-1 rounded-xl ${getH2hPillClass(
+                      card.opponent.record_label
+                    )}`}
+                  >
                     {card.opponent.record_label}
-                  </p>
+                  </span>
                 </div>
               </div>
 
@@ -353,6 +475,7 @@ export function OpponentDossiersTab({
             </section>
           </article>
         )}
+        {deleteConfirmModal}
       </div>
     );
   }
@@ -401,40 +524,69 @@ export function OpponentDossiersTab({
 
       {filteredOpponents.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">
-          No opponents logged yet matching your search.
+          No scouting reports logged yet matching your search.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredOpponents.map((opp) => (
-            <button
+            <div
               key={opp.id}
-              type="button"
               onClick={() => onSelectOpponent(opp.id)}
-              className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-2.5"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectOpponent(opp.id);
+                }
+              }}
+              className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-2.5 cursor-pointer flex flex-col justify-between"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {parseOpponentName(opp.name).display}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {opp.handedness}-Handed · {opp.bouts_count} bout(s)
-                    {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}
-                  </p>
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      {parseOpponentName(opp.name).display}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {opp.handedness}-Handed · {opp.bouts_count} bout(s)
+                      {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono text-sm font-bold px-2.5 py-1 rounded-lg shrink-0 ${getH2hPillClass(
+                      opp.record_label
+                    )}`}
+                  >
+                    H2H {opp.record_label}
+                  </span>
                 </div>
-                <span className="font-mono text-sm font-bold bg-slate-100 text-slate-900 px-2.5 py-1 rounded-lg">
-                  H2H {opp.record_label}
-                </span>
+                {opp.style_preview ? (
+                  <p className="text-sm text-slate-600 line-clamp-2">{opp.style_preview}</p>
+                ) : (
+                  <p className="text-xs text-slate-400 italic">Scouting report pending first bout analysis.</p>
+                )}
               </div>
-              {opp.style_preview ? (
-                <p className="text-sm text-slate-600 line-clamp-2">{opp.style_preview}</p>
-              ) : (
-                <p className="text-xs text-slate-400 italic">Scouting report pending first bout analysis.</p>
-              )}
-            </button>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  disabled={deletingOpponentId === opp.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteTarget({ id: opp.id, name: opp.name });
+                  }}
+                  title="Delete scouting report"
+                  aria-label="Delete scouting report"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       )}
+      {deleteConfirmModal}
     </div>
   );
 }

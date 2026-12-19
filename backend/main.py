@@ -27,6 +27,11 @@ from backend.schemas import (
     OpponentCreateInput,
     TouchPatchInput,
 )
+from backend.services.email_service import (
+    render_bout_report_email,
+    render_scouting_report_email,
+    send_gmail_html,
+)
 from backend.services.gemini_service import GeminiFencingService
 from backend.services.http_client import HttpTransportProtocol, Urllib3HttpTransport
 from backend.services.photos_picker import PhotosPickerClient, sanitize_filename
@@ -525,10 +530,59 @@ def create_app(
         bout_id: str,
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
-    ) -> dict[str, bool]:
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
+    ) -> dict[str, Any]:
+        bout = current_repo.get_bout(bout_id)
+        if not bout:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        opponent_id = bout["opponent_id"]
         if not current_repo.delete_bout(bout_id):
             raise HTTPException(status_code=404, detail="Bout not found.")
-        return {"ok": True}
+        dossier_action = "none"
+        try:
+            dossier_action = await current_pipeline.reconcile_opponent_dossier_after_bout_delete(opponent_id)
+        except Exception as exc:
+            logger.warning(
+                "Bout %s deleted, but failed to reconcile scouting report for opponent %s: %s",
+                bout_id,
+                opponent_id,
+                exc,
+            )
+        return {"ok": True, "dossier_action": dossier_action}
+
+    @app.post("/api/bouts/{bout_id}/email")
+    async def email_bout_report(
+        bout_id: str,
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, Any]:
+        bout = current_repo.get_bout(bout_id)
+        if not bout:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        current_http: HttpTransportProtocol = request.app.state.http_client
+        access_token = await ensure_fresh_access_token(
+            repo=current_repo,
+            user_session=user,
+            settings=current_settings,
+            http_client=current_http,
+        )
+        subject, plain_text, html_body = render_bout_report_email(bout)
+        try:
+            await send_gmail_html(
+                http_client=current_http,
+                access_token=access_token,
+                to_email=user["email"],
+                subject=subject,
+                plain_text=plain_text,
+                html_body=html_body,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"ok": True, "sent_to": user["email"]}
 
     # --- Habit & Trend Dashboard ---
 
@@ -593,6 +647,49 @@ def create_app(
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Failed to re-synthesize opponent dossier: {exc}") from exc
         return {"scouting_card": card}
+
+    @app.delete("/api/opponents/{opponent_id}/dossier")
+    async def delete_opponent_dossier(
+        opponent_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, bool]:
+        current_repo.delete_opponent_dossier(opponent_id)
+        return {"ok": True}
+
+    @app.post("/api/opponents/{opponent_id}/email")
+    async def email_scouting_report(
+        opponent_id: int,
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, Any]:
+        card = current_repo.get_opponent_scouting_card(opponent_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="Opponent not found.")
+        current_http: HttpTransportProtocol = request.app.state.http_client
+        access_token = await ensure_fresh_access_token(
+            repo=current_repo,
+            user_session=user,
+            settings=current_settings,
+            http_client=current_http,
+        )
+        subject, plain_text, html_body = render_scouting_report_email(card)
+        try:
+            await send_gmail_html(
+                http_client=current_http,
+                access_token=access_token,
+                to_email=user["email"],
+                subject=subject,
+                plain_text=plain_text,
+                html_body=html_body,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"ok": True, "sent_to": user["email"]}
 
     # --- Static Frontend Serving ---
 
