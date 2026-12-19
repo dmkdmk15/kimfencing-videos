@@ -515,17 +515,15 @@ def create_app(
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
         current_pipeline: TwoStagePipeline = Depends(get_pipeline),
     ) -> dict[str, Any]:
-        bout = current_repo.get_bout(bout_id)
-        if not bout:
+        if not current_repo.get_bout(bout_id):
             raise HTTPException(status_code=404, detail="Bout not found.")
         try:
-            card = await current_pipeline.resynthesize_opponent_dossier(
-                opponent_id=bout["opponent_id"],
-                latest_bout=bout,
+            updated_bout, card = await current_pipeline.resynthesize_bout_and_dossier(
+                bout_id=bout_id,
             )
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Failed to re-synthesize opponent dossier: {exc}") from exc
-        return {"scouting_card": card}
+            raise HTTPException(status_code=502, detail=f"Failed to update reports: {exc}") from exc
+        return {"bout": updated_bout, "scouting_card": card}
 
     @app.delete("/api/bouts/{bout_id}")
     async def delete_bout(

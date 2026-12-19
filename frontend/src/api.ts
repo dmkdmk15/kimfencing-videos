@@ -222,12 +222,13 @@ export async function patchTouch(
   );
 }
 
-export async function resynthesizeBoutDossier(boutId: string): Promise<OpponentScoutingCard> {
-  const data = await apiFetch<{ scouting_card: OpponentScoutingCard }>(
+export async function resynthesizeBoutDossier(
+  boutId: string
+): Promise<{ bout?: BoutDetail; scouting_card: OpponentScoutingCard }> {
+  return apiFetch<{ bout?: BoutDetail; scouting_card: OpponentScoutingCard }>(
     `/api/bouts/${encodeURIComponent(boutId)}/resynthesize-dossier`,
     { method: "POST" }
   );
-  return data.scouting_card;
 }
 
 export async function getDashboardMetrics(

@@ -29,13 +29,15 @@ import {
   validatePoolScore,
   validateScoreProgression,
 } from "../scoreValidation";
-import type {
-  AnalysisJob,
-  BoutMetadataPayload,
-  Fencer,
-  JobStatus,
-  OpponentSummary,
-  PickerSessionResponse,
+import {
+  parseOpponentName,
+  sortOpponentsByLastName,
+  type AnalysisJob,
+  type BoutMetadataPayload,
+  type Fencer,
+  type JobStatus,
+  type OpponentSummary,
+  type PickerSessionResponse,
 } from "../types";
 
 interface SubmitQueueTabProps {
@@ -663,9 +665,9 @@ export function SubmitQueueTab({
               <option value="">
                 {opponents.length === 0 ? "No opponents yet — click + Add Opponent" : "Select opponent..."}
               </option>
-              {opponents.map((opp) => (
+              {sortOpponentsByLastName(opponents).map((opp) => (
                 <option key={opp.id} value={String(opp.id)}>
-                  {opp.name} ({opp.handedness === "Left" ? "LH" : "RH"})
+                  {parseOpponentName(opp.name).display} ({opp.handedness === "Left" ? "LH" : "RH"})
                 </option>
               ))}
             </select>

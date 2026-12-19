@@ -290,7 +290,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             <section className="lg:col-span-6 bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Top Leaks Over Time</h3>
-                <p className="text-xs text-slate-500">Touches received per bout for your most frequent leaks</p>
+                <p className="text-xs text-slate-500">Touches received by date for your most frequent leaks</p>
               </div>
               <HabitTrendSvgChart
                 tags={metrics.top_error_tags}
@@ -397,11 +397,6 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                 <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
                   Execution {metrics.error_type_totals.execution_pct}% ({metrics.error_type_totals.execution})
                 </span>
-                {metrics.error_type_totals.both > 0 ? (
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
-                    Both {metrics.error_type_totals.both_pct}% ({metrics.error_type_totals.both})
-                  </span>
-                ) : null}
               </div>
             </div>
 
@@ -415,7 +410,6 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                       <span className="font-medium text-slate-800 truncate">{row.label}</span>
                       <span className="font-mono text-slate-600 shrink-0 tabular-nums">
                         T:{row.tactical} · E:{row.execution}
-                        {row.both > 0 ? ` · B:${row.both}` : ""}
                       </span>
                     </div>
                     <div className="h-3 rounded-full bg-slate-100 overflow-hidden flex">
@@ -428,11 +422,6 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                         className="bg-amber-500 h-full"
                         style={{ width: `${row.execution_pct}%` }}
                         title={`Execution: ${row.execution}`}
-                      />
-                      <div
-                        className="bg-slate-600 h-full"
-                        style={{ width: `${row.both_pct}%` }}
-                        title={`Both: ${row.both}`}
                       />
                     </div>
                   </div>
@@ -525,7 +514,9 @@ function HabitTrendSvgChart({ tags, series }: HabitTrendSvgChartProps) {
                   cy={yForVal(pt.counts[tag] ?? 0)}
                   r="3.5"
                   fill={color}
-                />
+                >
+                  <title>{`${pt.label} · ${formatEnumLabel(tag)}: ${pt.counts[tag] ?? 0}`}</title>
+                </circle>
               ))}
             </g>
           );

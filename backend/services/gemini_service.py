@@ -135,12 +135,13 @@ class GeminiFencingService:
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
         progression = (metadata.get("score_progression") or "").strip()
         progression_instruction = (
-            f"GROUND-TRUTH SCORE PROGRESSION ({fencer_name}'s score first): {progression}. "
-            f"Map your logged touches 1-to-1 to this exact sequence of scoring touches: match the exact total number "
-            f"of touches, set score_before to the running score immediately before each touch, and set result to "
-            f"touch_for whenever {fencer_name}'s score increments or touch_against whenever {opponent_name}'s score "
-            f"increments. Treat this progression as authoritative truth for who scored each point, even if the scoring "
-            f"box or referee call is partially obscured. "
+            f"USER-LOGGED SCORE PROGRESSION ({fencer_name}'s score first): {progression}. "
+            f"Treat this progression as a STRONG signal for mapping touches 1-to-1 (total touch count, score_before, "
+            f"and result = touch_for when {fencer_name}'s score increments or touch_against when {opponent_name}'s score "
+            f"increments). Whenever the scoring box light or referee hand signal is unclear, rely on this progression. "
+            f"However, allow for occasional human logging typos: if unmistakable visual/audio evidence (e.g., a clearly "
+            f"visible scoring box light and referee call) directly contradicts a logged touch, note the discrepancy "
+            f"briefly in action_summary and set needs_verification: true. "
             if progression
             else ""
         )
@@ -149,6 +150,11 @@ class GeminiFencingService:
             f"of the uploaded bout video(s) for {fencer_name} (user-indicated starting side: {side}, {visual_id}) against "
             f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
             f"{progression_instruction}"
+            f"TOUCH DETECTION (START-LINE RESET SIGNAL): In foil fencing, off-target (white light) and simultaneous/no-touch "
+            f"halts restart right where the fencers stopped on the strip—whereas fencers walking back and lining up at the "
+            f"two en-garde start lines after a halt is a STRONG visual signal that a valid scoring point was just awarded "
+            f"(aside from the opening en-garde of a period). Use these start-line resets to anchor every scoring touch, and "
+            f"pair them chronologically with the provided score progression to determine exactly who earned each point. "
             f"FENCER IDENTIFICATION (SOFT SIDE HINT): Treat the user-entered starting side ({side}) as a SOFT signal, "
             f"not a hard rule—users occasionally mis-enter Left vs. Right. Always cross-check stronger visual and contextual "
             f"signals first: (1) the last name printed on the back of the lamé, (2) camera perspective (family videos are "
@@ -158,7 +164,8 @@ class GeminiFencingService:
             f"the side correction in bout_summary. "
             f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
-            f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry). "
+            f"Separate tactical mistakes (wrong plan/zone/tempo) from execution errors (right read, missed finish/distance/parry)—"
+            f"classify every error touch strictly as either tactical OR execution based on the primary root cause (never both). "
             f"Factor in audible strip-side coaching (e.g., coach affirmations that an action was the right idea, tactical cues between touches) "
             f"and referee verbal calls/buzzers to confirm right-of-way and identify cases where {fencer_name} made the right tactical read "
             f"or where the referee may have missed a call (note disputed/borderline ref calls in action_summary rather than blaming tactics). "
@@ -166,7 +173,7 @@ class GeminiFencingService:
             f"from that overtime period with period: 4, and explicitly evaluate what worked or broke down under sudden-death priority pressure "
             f"(tempo control, distance management, nerves, protecting vs. forcing initiative) in bout_summary, what_worked, tactical_mistakes, "
             f"execution_errors, and for_next_time. "
-            f"Flag any touch where the scoring box light, fast blade contact, or referee call was obscured or disputed by setting needs_verification: true."
+            f"Flag any touch where the scoring box light, fast blade contact, or referee call was obscured or disputed (and not already resolved by a provided score progression) by setting needs_verification: true."
         )
 
     def analyze_bout_videos(
@@ -395,3 +402,84 @@ class GeminiFencingService:
         if not output_text:
             raise RuntimeError("Gemini returned an empty response for scouting report synthesis.")
         return OpponentDossierOutput.model_validate_json(output_text)
+
+    def resynthesize_bout_summary(
+        self,
+        *,
+        bout: dict[str, Any],
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> dict[str, Any]:
+        """Re-synthesize a Bout Report's summary & takeaways from its edited touch-by-touch log."""
+        client = self._get_client()
+        summary_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "bout_summary": {"type": "STRING"},
+                "for_next_time": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "what_worked": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "tactical_mistakes": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "execution_errors": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "opponent_adjustments": {"type": "ARRAY", "items": {"type": "STRING"}},
+            },
+            "required": [
+                "bout_summary",
+                "for_next_time",
+                "what_worked",
+                "tactical_mistakes",
+                "execution_errors",
+                "opponent_adjustments",
+            ],
+        }
+        payload = {
+            "fencer_name": bout["fencer_name"],
+            "opponent_name": bout["opponent_name"],
+            "opponent_handedness": bout["opponent_handedness"],
+            "tournament_event": bout["tournament_event"],
+            "bout_date": bout["bout_date"],
+            "final_score": bout.get("final_score") or "",
+            "touches_for": bout.get("touches_for", 0),
+            "touches_against": bout.get("touches_against", 0),
+            "previous_summary": bout.get("bout_summary", ""),
+            "touches": [
+                {
+                    "period": t["period"],
+                    "timestamp": t["timestamp"],
+                    "score_before": t.get("score_before"),
+                    "strip_zone": t["strip_zone"],
+                    "phase": t["phase"],
+                    "result": t["result"],
+                    "error_type": t["error_type"],
+                    "habit_tag": t["habit_tag"],
+                    "opp_tendency": t.get("opp_tendency"),
+                    "action_summary": t["action_summary"],
+                    "needs_verification": t["needs_verification"],
+                }
+                for t in bout.get("touches", [])
+            ],
+        }
+        system_prompt = (
+            f"You are an expert foil fencing tactical analyst. The user has reviewed and corrected "
+            f"the touch-by-touch log for {bout['fencer_name']} vs. {bout['opponent_name']}. "
+            f"Re-synthesize an accurate, concise Bout Report (bout_summary, 3-5 for_next_time cues in "
+            f"'Actionable Cue: specific detail' format, what_worked, tactical_mistakes, execution_errors, "
+            f"and opponent_adjustments) grounded strictly in the corrected touch log below."
+        )
+        interaction = _call_with_transient_retry(
+            lambda: client.interactions.create(
+                model=self.settings.gemini_model,
+                system_instruction=system_prompt,
+                input=json.dumps(payload, indent=2),
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": summary_schema,
+                },
+                generation_config={"max_output_tokens": 16384},
+            ),
+            label="bout report update",
+            on_status=on_status,
+        )
+        output_text = getattr(interaction, "output_text", None)
+        if not output_text:
+            raise RuntimeError("Gemini returned an empty response for bout report update.")
+        return json.loads(output_text)

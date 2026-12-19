@@ -29,6 +29,8 @@ import { validateCombinedScoreString } from "../scoreValidation";
 import {
   formatEnumLabel,
   HABIT_TAG_OPTIONS,
+  parseOpponentName,
+  sortOpponentsByLastName,
   type BoutDetail,
   type BoutSummary,
   type ErrorType,
@@ -264,7 +266,7 @@ export function BoutLibraryTab({
       const res = await patchTouch(boutDetail.id, touch.id, updates);
       setBoutDetail(res.bout);
       setEditedSinceSync(true);
-      setStatusMessage("Touch saved. Click 'Update Scouting Report' to refresh.");
+      setStatusMessage("Touch saved. Click 'Update All Reports' to refresh Bout Report, Scouting Report, and Insights.");
       await fetchBouts();
       await onDataChanged();
     } finally {
@@ -277,9 +279,13 @@ export function BoutLibraryTab({
     setResynthesizing(true);
     setStatusMessage(null);
     try {
-      await resynthesizeBoutDossier(boutDetail.id);
+      const res = await resynthesizeBoutDossier(boutDetail.id);
+      if (res.bout) {
+        setBoutDetail(res.bout);
+      }
       setEditedSinceSync(false);
-      setStatusMessage("Scouting Report updated with latest touch edits!");
+      setStatusMessage("Bout Report, Scouting Report, and Fencing Insights updated!");
+      await fetchBouts();
       await onDataChanged();
     } finally {
       setResynthesizing(false);
@@ -487,9 +493,9 @@ export function BoutLibraryTab({
                         }}
                         className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
                       >
-                        {opponents.map((o) => (
+                        {sortOpponentsByLastName(opponents).map((o) => (
                           <option key={o.id} value={o.name}>
-                            {o.name} ({o.handedness === "Left" ? "LH" : "RH"})
+                            {parseOpponentName(o.name).display} ({o.handedness === "Left" ? "LH" : "RH"})
                           </option>
                         ))}
                         {!opponents.some((o) => o.name === editOpponent) && editOpponent ? (
@@ -815,7 +821,7 @@ export function BoutLibraryTab({
                     ) : (
                       <RefreshCw className="w-3.5 h-3.5" />
                     )}
-                    Update Scouting Report
+                    {resynthesizing ? "Updating..." : "Update All Reports"}
                   </button>
                   <button
                     type="button"
@@ -1181,7 +1187,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
         <div className="md:col-span-2">
           <select
             aria-label="Error Type"
-            value={touch.error_type}
+            value={(touch.error_type as string) === "both" ? "tactical" : touch.error_type}
             disabled={saving}
             onChange={(e) => void onSave({ error_type: e.target.value as ErrorType })}
             className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
@@ -1189,7 +1195,6 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             <option value="none">Error: None</option>
             <option value="tactical">Tactical Error</option>
             <option value="execution">Execution Error</option>
-            <option value="both">Both (Tac + Exec)</option>
           </select>
         </div>
 

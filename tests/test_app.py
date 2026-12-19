@@ -372,6 +372,27 @@ class _FakeInteractionsApi:
             }
             return SimpleNamespace(output_text=json.dumps(payload))
 
+        if "bout_summary" in schema.get("properties", {}) and "touches" not in schema.get("properties", {}):
+            payload = {
+                "bout_summary": "Updated summary grounded in parent-corrected touch log.",
+                "for_next_time": [
+                    "Stay compact on defense: Hold chest-height parry-riposte in the defending half.",
+                ],
+                "what_worked": [
+                    "00:18 - Compact chest-height parry-riposte",
+                ],
+                "tactical_mistakes": [
+                    "00:42 - Predictable single-tempo rush off the line",
+                ],
+                "execution_errors": [
+                    "01:30 - Late finish collapsed into infighting",
+                ],
+                "opponent_adjustments": [
+                    "Opponent switched to withdrawn-arm march in P2",
+                ],
+            }
+            return SimpleNamespace(output_text=json.dumps(payload))
+
         raise AssertionError(f"Unexpected schema passed to Gemini: {schema}")
 
 

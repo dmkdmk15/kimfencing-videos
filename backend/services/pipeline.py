@@ -482,3 +482,22 @@ class TwoStagePipeline:
             ignore_existing_dossier=True,
         )
         return "updated"
+
+    async def resynthesize_bout_and_dossier(self, *, bout_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Re-synthesize the Bout Report summary from edited touches, then update the Opponent Scouting Report."""
+        bout = self.repo.get_bout(bout_id)
+        if not bout:
+            raise ValueError(f"Bout {bout_id} not found.")
+        if hasattr(self.gemini_service, "resynthesize_bout_summary"):
+            refreshed = await asyncio.to_thread(
+                self.gemini_service.resynthesize_bout_summary,
+                bout=bout,
+            )
+            updated_bout = self.repo.update_bout_summary_sections(bout_id, refreshed)
+            if updated_bout is not None:
+                bout = updated_bout
+        card = await self.resynthesize_opponent_dossier(
+            opponent_id=bout["opponent_id"],
+            latest_bout=bout,
+        )
+        return bout, card

@@ -31,7 +31,6 @@ class ErrorType(str, Enum):
     NONE = "none"
     TACTICAL = "tactical"
     EXECUTION = "execution"
-    BOTH = "both"
 
 
 class HabitTag(str, Enum):

@@ -14,7 +14,7 @@ export type BoutPhase =
   | "close_quarters";
 
 export type TouchResult = "touch_for" | "touch_against";
-export type ErrorType = "none" | "tactical" | "execution" | "both";
+export type ErrorType = "none" | "tactical" | "execution";
 
 export type HabitTag =
   | "none"
@@ -322,4 +322,29 @@ export interface OpponentScoutingCard {
   } | null;
   top_tendencies: { tag: string; count: number }[];
   bouts: BoutSummary[];
+}
+
+export function parseOpponentName(fullName: string): {
+  last: string;
+  firstMiddle: string;
+  display: string;
+} {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    const single = parts[0] ?? fullName.trim();
+    return { last: single, firstMiddle: "", display: single };
+  }
+  const last = parts[parts.length - 1];
+  const firstMiddle = parts.slice(0, -1).join(" ");
+  return { last, firstMiddle, display: `${last}, ${firstMiddle}` };
+}
+
+export function sortOpponentsByLastName<T extends { name: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const pa = parseOpponentName(a.name);
+    const pb = parseOpponentName(b.name);
+    const lastCmp = pa.last.localeCompare(pb.last, undefined, { sensitivity: "base" });
+    if (lastCmp !== 0) return lastCmp;
+    return pa.firstMiddle.localeCompare(pb.firstMiddle, undefined, { sensitivity: "base" });
+  });
 }

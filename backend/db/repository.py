@@ -181,6 +181,7 @@ class FencingRepositoryProtocol(Protocol):
     ) -> list[dict[str, Any]]: ...
     def get_bout(self, bout_id: str) -> Optional[dict[str, Any]]: ...
     def update_bout_metadata(self, bout_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+    def update_bout_summary_sections(self, bout_id: str, summary_data: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def delete_bout(self, bout_id: str) -> bool: ...
     def get_dashboard_metrics(
@@ -1092,6 +1093,38 @@ class SQLiteFencingRepository:
 
         return self.get_bout(bout_id)
 
+    def update_bout_summary_sections(
+        self, bout_id: str, summary_data: dict[str, Any]
+    ) -> Optional[dict[str, Any]]:
+        if not self.get_bout(bout_id):
+            return None
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE bouts
+                SET bout_summary = ?,
+                    for_next_time_json = ?,
+                    what_worked_json = ?,
+                    tactical_mistakes_json = ?,
+                    execution_errors_json = ?,
+                    opponent_adjustments_json = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    str(summary_data.get("bout_summary", "")),
+                    json.dumps(list(summary_data.get("for_next_time") or [])),
+                    json.dumps(list(summary_data.get("what_worked") or [])),
+                    json.dumps(list(summary_data.get("tactical_mistakes") or [])),
+                    json.dumps(list(summary_data.get("execution_errors") or [])),
+                    json.dumps(list(summary_data.get("opponent_adjustments") or [])),
+                    now,
+                    bout_id,
+                ),
+            )
+        return self.get_bout(bout_id)
+
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
         allowed_fields = {
             "result",
@@ -1322,33 +1355,34 @@ class SQLiteFencingRepository:
         tactical_total = 0
         execution_total = 0
         both_total = 0
-        habit_trend_series: list[dict[str, Any]] = []
+        habit_by_date: dict[str, dict[str, Any]] = {}
         error_ratio_series: list[dict[str, Any]] = []
 
         for b in bout_rows:
             b_touches = bout_touch_buckets.get(b["id"], [])
-            b_tactical = sum(1 for r in b_touches if r["error_type"] == "tactical")
+            b_tactical = sum(1 for r in b_touches if r["error_type"] in ("tactical", "both"))
             b_execution = sum(1 for r in b_touches if r["error_type"] == "execution")
-            b_both = sum(1 for r in b_touches if r["error_type"] == "both")
+            b_both = 0
             tactical_total += b_tactical
             execution_total += b_execution
             both_total += b_both
 
-            b_tag_counts = {tag: 0 for tag in top_error_tags}
+            date_key = b["bout_date"]
+            if date_key not in habit_by_date:
+                habit_by_date[date_key] = {
+                    "bout_id": date_key,
+                    "bout_date": date_key,
+                    "opponent_name": "",
+                    "bouts_count": 0,
+                    "counts": {tag: 0 for tag in top_error_tags},
+                }
+            date_bucket = habit_by_date[date_key]
+            date_bucket["bouts_count"] += 1
             for r in b_touches:
-                if r["result"] == "touch_against" and r["habit_tag"] in b_tag_counts:
-                    b_tag_counts[r["habit_tag"]] += 1
+                if r["result"] == "touch_against" and r["habit_tag"] in date_bucket["counts"]:
+                    date_bucket["counts"][r["habit_tag"]] += 1
 
             label = f"{b['bout_date']} · {b['opponent_name']}"
-            habit_trend_series.append(
-                {
-                    "bout_id": b["id"],
-                    "bout_date": b["bout_date"],
-                    "opponent_name": b["opponent_name"],
-                    "label": label,
-                    "counts": b_tag_counts,
-                }
-            )
             b_err_sum = b_tactical + b_execution + b_both
             error_ratio_series.append(
                 {
@@ -1364,6 +1398,17 @@ class SQLiteFencingRepository:
                     "both_pct": round((b_both / b_err_sum) * 100, 1) if b_err_sum else 0.0,
                 }
             )
+
+        habit_trend_series: list[dict[str, Any]] = [
+            {
+                "bout_id": d["bout_id"],
+                "bout_date": d["bout_date"],
+                "opponent_name": f"{d['bouts_count']} bout(s)",
+                "label": f"{d['bout_date']} ({d['bouts_count']} bout{'s' if d['bouts_count'] != 1 else ''})",
+                "counts": d["counts"],
+            }
+            for d in sorted(habit_by_date.values(), key=lambda x: x["bout_date"])
+        ]
 
         err_total = tactical_total + execution_total + both_total
         return {
