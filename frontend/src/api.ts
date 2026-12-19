@@ -208,7 +208,17 @@ export async function patchTouch(
   updates: Partial<
     Pick<
       TouchRecord,
-      "result" | "habit_tag" | "error_type" | "action_summary" | "needs_verification" | "strip_zone" | "phase"
+      | "period"
+      | "timestamp"
+      | "score_before"
+      | "opp_tendency"
+      | "result"
+      | "habit_tag"
+      | "error_type"
+      | "action_summary"
+      | "needs_verification"
+      | "strip_zone"
+      | "phase"
     >
   >
 ): Promise<{ touch: TouchRecord; bout: BoutDetail }> {

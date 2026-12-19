@@ -1318,6 +1318,10 @@ class SQLiteFencingRepository:
 
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
         allowed_fields = {
+            "period",
+            "timestamp",
+            "score_before",
+            "opp_tendency",
             "result",
             "habit_tag",
             "error_type",
@@ -1326,15 +1330,25 @@ class SQLiteFencingRepository:
             "strip_zone",
             "phase",
         }
+        nullable_text_fields = {"score_before", "opp_tendency"}
         set_clauses: list[str] = []
         params: list[Any] = []
         now = utcnow_iso()
         for key, value in updates.items():
-            if key not in allowed_fields or value is None:
+            if key not in allowed_fields:
+                continue
+            if value is None and key not in nullable_text_fields:
                 continue
             if key == "needs_verification":
                 set_clauses.append("needs_verification = ?")
                 params.append(1 if bool(value) else 0)
+            elif key in nullable_text_fields:
+                cleaned = value.strip() if isinstance(value, str) else ""
+                set_clauses.append(f"{key} = ?")
+                params.append(cleaned if cleaned else None)
+            elif key == "timestamp" and isinstance(value, str):
+                set_clauses.append("timestamp = ?")
+                params.append(value.strip())
             else:
                 set_clauses.append(f"{key} = ?")
                 params.append(value.value if hasattr(value, "value") else value)

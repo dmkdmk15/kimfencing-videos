@@ -27,16 +27,19 @@ import {
 import { ScoreProgressionChart } from "./ScoreProgressionChart";
 import { validateCombinedScoreString } from "../scoreValidation";
 import {
-  formatEnumLabel,
+  BOUT_PHASES,
   HABIT_TAG_OPTIONS,
   parseOpponentName,
   sortOpponentsByLastName,
+  STRIP_ZONES,
   type BoutDetail,
+  type BoutPhase,
   type BoutSummary,
   type ErrorType,
   type Fencer,
   type HabitTag,
   type OpponentSummary,
+  type StripZone,
   type TouchRecord,
   type TouchResult,
 } from "../types";
@@ -256,9 +259,7 @@ export function BoutLibraryTab({
 
   async function handleTouchUpdate(
     touch: TouchRecord,
-    updates: Partial<
-      Pick<TouchRecord, "result" | "habit_tag" | "error_type" | "action_summary" | "needs_verification">
-    >
+    updates: TouchPatchUpdates
   ) {
     if (!boutDetail) return;
     setSavingTouchId(touch.id);
@@ -1169,18 +1170,46 @@ export function BoutLibraryTab({
   );
 }
 
+type TouchPatchUpdates = Partial<
+  Pick<
+    TouchRecord,
+    | "period"
+    | "timestamp"
+    | "score_before"
+    | "opp_tendency"
+    | "result"
+    | "habit_tag"
+    | "error_type"
+    | "action_summary"
+    | "needs_verification"
+    | "strip_zone"
+    | "phase"
+  >
+>;
+
 interface TouchEditorRowProps {
   touch: TouchRecord;
   saving: boolean;
-  onSave: (
-    updates: Partial<
-      Pick<TouchRecord, "result" | "habit_tag" | "error_type" | "action_summary" | "needs_verification">
-    >
-  ) => Promise<void>;
+  onSave: (updates: TouchPatchUpdates) => Promise<void>;
 }
 
 function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
+  const [timestampDraft, setTimestampDraft] = useState(touch.timestamp);
+  const [scoreBeforeDraft, setScoreBeforeDraft] = useState(touch.score_before ?? "");
+  const [oppTendencyDraft, setOppTendencyDraft] = useState(touch.opp_tendency ?? "");
   const [summaryDraft, setSummaryDraft] = useState(touch.action_summary);
+
+  useEffect(() => {
+    setTimestampDraft(touch.timestamp);
+  }, [touch.timestamp]);
+
+  useEffect(() => {
+    setScoreBeforeDraft(touch.score_before ?? "");
+  }, [touch.score_before]);
+
+  useEffect(() => {
+    setOppTendencyDraft(touch.opp_tendency ?? "");
+  }, [touch.opp_tendency]);
 
   useEffect(() => {
     setSummaryDraft(touch.action_summary);
@@ -1188,9 +1217,34 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
 
   const isFor = touch.result === "touch_for";
 
+  function commitTimestamp() {
+    const cleaned = timestampDraft.trim();
+    if (cleaned && cleaned !== touch.timestamp) {
+      void onSave({ timestamp: cleaned });
+    } else if (!cleaned) {
+      setTimestampDraft(touch.timestamp);
+    }
+  }
+
+  function commitScoreBefore() {
+    const cleaned = scoreBeforeDraft.trim();
+    const current = (touch.score_before ?? "").trim();
+    if (cleaned !== current) {
+      void onSave({ score_before: cleaned });
+    }
+  }
+
+  function commitOppTendency() {
+    const cleaned = oppTendencyDraft.trim();
+    const current = (touch.opp_tendency ?? "").trim();
+    if (cleaned !== current) {
+      void onSave({ opp_tendency: cleaned });
+    }
+  }
+
   return (
     <div
-      className={`rounded-xl border p-3.5 transition ${
+      className={`rounded-xl border p-3.5 transition space-y-2.5 ${
         touch.needs_verification
           ? "border-amber-300 bg-amber-50/40"
           : isFor
@@ -1198,30 +1252,110 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
           : "border-rose-200 bg-rose-50/20"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs font-bold bg-slate-900 text-white px-2 py-0.5 rounded">
-            {touch.period >= 4 ? "PRIO" : `P${touch.period}`} · {touch.timestamp}
-          </span>
-          {touch.score_before ? (
-            <span className="font-mono text-xs text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
-              Before {touch.score_before}
+      {/* Row 1: Period, Timestamp, Score Before, Strip Zone, Phase, Opponent Tendency & Verification */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Period"
+            value={touch.period >= 4 ? 4 : touch.period}
+            disabled={saving}
+            onChange={(e) => void onSave({ period: Number(e.target.value) })}
+            className="h-7 rounded-md bg-slate-900 text-white font-mono text-xs font-bold px-2 border border-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          >
+            <option value={1}>P1</option>
+            <option value={2}>P2</option>
+            <option value={3}>P3</option>
+            <option value={4}>PRIO</option>
+          </select>
+
+          <input
+            type="text"
+            aria-label="Timestamp"
+            value={timestampDraft}
+            disabled={saving}
+            placeholder="MM:SS"
+            onChange={(e) => setTimestampDraft(e.target.value)}
+            onBlur={commitTimestamp}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.currentTarget.blur();
+              }
+            }}
+            className="h-7 w-[68px] rounded-md border border-slate-300 bg-white px-2 font-mono text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          />
+
+          <div className="inline-flex items-center rounded-md border border-slate-300 bg-white overflow-hidden h-7">
+            <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border-r border-slate-200 h-full flex items-center">
+              Before
             </span>
-          ) : null}
-          <span className="text-xs font-medium text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded">
-            {formatEnumLabel(touch.strip_zone)}
-          </span>
-          <span className="text-xs text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
-            {formatEnumLabel(touch.phase)}
-          </span>
-          {touch.opp_tendency ? (
-            <span className="font-mono text-[11px] bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded">
-              opp:{touch.opp_tendency}
+            <input
+              type="text"
+              aria-label="Score before touch"
+              value={scoreBeforeDraft}
+              disabled={saving}
+              placeholder="0-0"
+              onChange={(e) => setScoreBeforeDraft(e.target.value)}
+              onBlur={commitScoreBefore}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur();
+                }
+              }}
+              className="h-full w-[58px] px-1.5 font-mono text-xs text-slate-700 focus:outline-none"
+            />
+          </div>
+
+          <select
+            aria-label="Strip Zone"
+            value={touch.strip_zone}
+            disabled={saving}
+            onChange={(e) => void onSave({ strip_zone: e.target.value as StripZone })}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          >
+            {STRIP_ZONES.map((z) => (
+              <option key={z.value} value={z.value}>
+                {z.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Bout Phase"
+            value={touch.phase}
+            disabled={saving}
+            onChange={(e) => void onSave({ phase: e.target.value as BoutPhase })}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          >
+            {BOUT_PHASES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+
+          <div className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50/70 overflow-hidden h-7">
+            <span className="px-1.5 text-[10px] font-mono font-semibold text-sky-700 border-r border-sky-200 h-full flex items-center">
+              opp:
             </span>
-          ) : null}
+            <input
+              type="text"
+              aria-label="Opponent tendency"
+              value={oppTendencyDraft}
+              disabled={saving}
+              placeholder="tendency"
+              onChange={(e) => setOppTendencyDraft(e.target.value)}
+              onBlur={commitOppTendency}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur();
+                }
+              }}
+              className="h-full w-[124px] bg-transparent px-1.5 font-mono text-[11px] text-sky-900 placeholder:text-sky-400 focus:outline-none"
+            />
+          </div>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 cursor-pointer">
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 cursor-pointer shrink-0">
           <input
             type="checkbox"
             checked={touch.needs_verification}
@@ -1233,6 +1367,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
         </label>
       </div>
 
+      {/* Row 2: Result, Error Type, Habit Tag, Action Summary */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
         <div className="md:col-span-2">
           <select

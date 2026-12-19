@@ -190,6 +190,7 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "strip_zone": {
                         "type": "string",
                         "enum": [z.value for z in StripZone],
+                        "description": "Physical strip location relative to our fencer's side: own_warning_box (our 2m box), defending_half (our half between en-garde & warning line), middle (between en-garde lines), attacking_half (opponent's half between en-garde & warning line), opponent_warning_box (opponent's 2m box).",
                     },
                     "phase": {
                         "type": "string",
@@ -311,6 +312,10 @@ class OpponentCreateInput(BaseModel):
 
 
 class TouchPatchInput(BaseModel):
+    period: Optional[int] = Field(default=None, ge=1, le=4)
+    timestamp: Optional[str] = Field(default=None, min_length=1, max_length=20)
+    score_before: Optional[str] = Field(default=None, max_length=20)
+    opp_tendency: Optional[str] = Field(default=None, max_length=120)
     result: Optional[TouchResult] = None
     habit_tag: Optional[HabitTag] = None
     error_type: Optional[ErrorType] = None
