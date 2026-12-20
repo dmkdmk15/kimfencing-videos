@@ -147,8 +147,8 @@ export function App() {
 
   const tabs: { id: ActiveTab; label: string; shortLabel: string; icon: typeof PlusCircle }[] = [
     { id: "library", label: "Bout Library", shortLabel: "Bouts", icon: Film },
-    { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
     { id: "dossiers", label: "Scouting Reports", shortLabel: "Scouting", icon: Users },
+    { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
     { id: "submit", label: "Video Upload", shortLabel: "Upload", icon: PlusCircle },
   ];
 
