@@ -1083,39 +1083,33 @@ export function BoutLibraryTab({
               className="text-left bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm hover:border-slate-400 transition space-y-3 cursor-pointer"
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    {bout.tournament_event} · <span className="font-mono">{bout.bout_date}</span>
+                    {bout.tournament_event} ·{" "}
+                    <span className="font-mono whitespace-nowrap">{bout.bout_date}</span>
                   </p>
                   <h3 className="text-base font-bold text-slate-900 mt-0.5">
                     {bout.fencer_name} vs. {bout.opponent_name}
                   </h3>
                 </div>
                 {(() => {
-                  const { mainScore, periodScores } = splitFinalScore(bout.final_score);
+                  const { mainScore } = splitFinalScore(bout.final_score);
                   return (
-                    <div className="flex flex-col items-end gap-0.5 shrink-0">
-                      <div className="flex items-center gap-1.5">
-                        {mainScore ? (
-                          <span className="font-mono text-xs font-bold bg-slate-100 px-2.5 py-1 rounded-lg text-slate-900">
-                            {mainScore}
-                          </span>
-                        ) : null}
-                        {bout.outcome ? (
-                          <span
-                            className={`font-mono text-xs font-bold px-2 py-1 rounded-lg ${
-                              bout.outcome === "W"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-rose-100 text-rose-800"
-                            }`}
-                          >
-                            {bout.outcome}
-                          </span>
-                        ) : null}
-                      </div>
-                      {periodScores ? (
-                        <span className="font-mono text-[11px] text-slate-500">
-                          {periodScores}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {mainScore ? (
+                        <span className="font-mono text-xs font-bold bg-slate-100 px-2.5 py-1 rounded-lg text-slate-900">
+                          {mainScore}
+                        </span>
+                      ) : null}
+                      {bout.outcome ? (
+                        <span
+                          className={`font-mono text-xs font-bold px-2 py-1 rounded-lg ${
+                            bout.outcome === "W"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          {bout.outcome}
                         </span>
                       ) : null}
                     </div>
