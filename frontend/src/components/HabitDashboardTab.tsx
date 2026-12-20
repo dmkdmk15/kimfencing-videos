@@ -24,11 +24,10 @@ const TIMEFRAMES: { value: "7d" | "30d" | "90d" | "season" | "all"; label: strin
 const FENCER_TOGGLE_OPTIONS = [
   { value: "Natalie Kim", label: "Natalie" },
   { value: "Rylie Kim", label: "Rylie" },
-  { value: "all", label: "Both" },
 ] as const;
 
-export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
-  const [selectedFencer, setSelectedFencer] = useState<string>(fencers[0]?.name ?? "Rylie Kim");
+export function HabitDashboardTab(_props: HabitDashboardTabProps) {
+  const [selectedFencer, setSelectedFencer] = useState<string>(FENCER_TOGGLE_OPTIONS[0].value);
   const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "season" | "all">("all");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
@@ -60,7 +59,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl"
+            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl"
           >
             {FENCER_TOGGLE_OPTIONS.map((opt) => (
               <button
@@ -69,7 +68,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                 role="radio"
                 aria-checked={selectedFencer === opt.value}
                 onClick={() => setSelectedFencer(opt.value)}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition ${
+                className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold transition ${
                   selectedFencer === opt.value
                     ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"

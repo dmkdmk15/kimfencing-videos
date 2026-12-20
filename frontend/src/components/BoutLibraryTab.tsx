@@ -908,11 +908,8 @@ export function BoutLibraryTab({
     <div className="space-y-4">
       {/* Compact Filters + Collapsible Advanced Search */}
       <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
           <div className="sm:col-span-4">
-            <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Fencer
-            </span>
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
@@ -947,18 +944,16 @@ export function BoutLibraryTab({
           </div>
 
           <div className="sm:col-span-5">
-            <label htmlFor="lib-opp" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Opponent
-            </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="lib-opp"
                 type="text"
+                aria-label="Search opponent"
                 value={filterOpponent}
                 onChange={(e) => setFilterOpponent(e.target.value)}
                 placeholder="Search opponent..."
-                className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
               />
             </div>
           </div>
@@ -967,7 +962,7 @@ export function BoutLibraryTab({
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Advanced search</span>

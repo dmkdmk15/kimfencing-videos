@@ -590,66 +590,75 @@ export function OpponentDossiersTab({
   return (
     <div className="space-y-4">
       <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search opponent directory by name..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
-            />
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+          <div className="sm:col-span-4">
+            <div
+              role="radiogroup"
+              aria-label="Filter by fencer"
+              className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
+            >
+              {FENCER_FILTER_OPTIONS.map((opt) => {
+                const active = fencerFilter === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFencerFilter(opt.value)}
+                    className={`min-h-[32px] rounded-lg text-xs font-semibold transition ${
+                      active
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div
-            role="radiogroup"
-            aria-label="Filter by fencer"
-            className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto"
-          >
-            {FENCER_FILTER_OPTIONS.map((opt) => {
-              const active = fencerFilter === opt.value;
-              return (
-                <button
-                  key={opt.label}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setFencerFilter(opt.value)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition ${
-                    active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+
+          <div className="sm:col-span-5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                aria-label="Search opponent"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search opponent..."
+                className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
+              />
+            </div>
           </div>
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
-            {(
-              [
-                { value: "", label: "All" },
-                { value: "Right", label: "RH" },
-                { value: "Left", label: "LH" },
-              ] as const
-            ).map((opt) => {
-              const active = handednessFilter === opt.value;
-              return (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => setHandednessFilter(opt.value)}
-                  className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold transition ${
-                    active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+
+          <div className="sm:col-span-3">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100">
+              {(
+                [
+                  { value: "", label: "All" },
+                  { value: "Right", label: "RH" },
+                  { value: "Left", label: "LH" },
+                ] as const
+              ).map((opt) => {
+                const active = handednessFilter === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setHandednessFilter(opt.value)}
+                    className={`min-h-[32px] rounded-lg text-xs font-semibold transition ${
+                      active
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>
