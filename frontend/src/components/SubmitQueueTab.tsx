@@ -103,8 +103,8 @@ function GooglePhotosPinwheel({ className = "w-5 h-5" }: { className?: string })
 }
 
 const PRIMARY_FENCERS = [
-  { value: "Rylie Kim", label: "Rylie" },
   { value: "Natalie Kim", label: "Natalie" },
+  { value: "Rylie Kim", label: "Rylie" },
 ] as const;
 
 export function SubmitQueueTab({

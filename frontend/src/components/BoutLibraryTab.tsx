@@ -910,22 +910,40 @@ export function BoutLibraryTab({
       <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
           <div className="sm:col-span-4">
-            <label htmlFor="lib-fencer" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Fencer
-            </label>
-            <select
-              id="lib-fencer"
-              value={filterFencer}
-              onChange={(e) => setFilterFencer(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Filter by fencer"
+              className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
             >
-              <option value="all">All Fencers</option>
-              {fencers.map((f) => (
-                <option key={f.id} value={f.name}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
+              {(
+                [
+                  { value: "Natalie Kim", label: "Natalie" },
+                  { value: "Rylie Kim", label: "Rylie" },
+                  { value: "all", label: "Both" },
+                ] as const
+              ).map((opt) => {
+                const active = filterFencer === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFilterFencer(opt.value)}
+                    className={`min-h-[32px] rounded-lg text-xs font-semibold transition ${
+                      active
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="sm:col-span-5">

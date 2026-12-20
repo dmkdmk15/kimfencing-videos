@@ -99,8 +99,19 @@ function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
   return lines.join("\n");
 }
 
+function formatFirstName(fullName: string): string {
+  const trimmed = fullName.trim();
+  if (!trimmed) return "";
+  return trimmed.split(/\s+/)[0] ?? trimmed;
+}
+
+const FENCER_FILTER_OPTIONS = [
+  { value: "Natalie Kim", label: "Natalie" },
+  { value: "Rylie Kim", label: "Rylie" },
+  { value: "", label: "Both" },
+] as const;
+
 export function OpponentDossiersTab({
-  fencers,
   opponents,
   selectedOpponentId,
   selectedOpponentFencer,
@@ -387,7 +398,7 @@ export function OpponentDossiersTab({
                     </span>
                     {card.opponent.fencer_name ? (
                       <span className="text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded">
-                        For {card.opponent.fencer_name}
+                        For {formatFirstName(card.opponent.fencer_name)}
                       </span>
                     ) : null}
                     <span className="font-mono text-xs font-semibold text-slate-600">
@@ -413,7 +424,7 @@ export function OpponentDossiersTab({
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            {fname}
+                            {formatFirstName(fname)}
                           </button>
                         );
                       })}
@@ -590,19 +601,31 @@ export function OpponentDossiersTab({
               className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
             />
           </div>
-          <select
+          <div
+            role="radiogroup"
             aria-label="Filter by fencer"
-            value={fencerFilter}
-            onChange={(e) => setFencerFilter(e.target.value)}
-            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 shrink-0"
+            className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto"
           >
-            <option value="">All Fencers</option>
-            {fencers.map((f) => (
-              <option key={f.id} value={f.name}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+            {FENCER_FILTER_OPTIONS.map((opt) => {
+              const active = fencerFilter === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setFencerFilter(opt.value)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition ${
+                    active
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
             {(
               [
@@ -666,7 +689,7 @@ export function OpponentDossiersTab({
                         </h3>
                         {opp.fencer_name ? (
                           <span className="text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-1.5 py-0.5 rounded">
-                            {opp.fencer_name}
+                            {formatFirstName(opp.fencer_name)}
                           </span>
                         ) : null}
                       </div>

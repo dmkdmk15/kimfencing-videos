@@ -21,8 +21,14 @@ const TIMEFRAMES: { value: "7d" | "30d" | "90d" | "season" | "all"; label: strin
   { value: "all", label: "All Time" },
 ];
 
+const FENCER_TOGGLE_OPTIONS = [
+  { value: "Natalie Kim", label: "Natalie" },
+  { value: "Rylie Kim", label: "Rylie" },
+  { value: "all", label: "Both" },
+] as const;
+
 export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
-  const [selectedFencer, setSelectedFencer] = useState<string>(fencers[0]?.name ?? "all");
+  const [selectedFencer, setSelectedFencer] = useState<string>(fencers[0]?.name ?? "Rylie Kim");
   const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "season" | "all">("all");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
@@ -51,23 +57,27 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
       {/* Filter Bar */}
       <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <label htmlFor="dash-fencer" className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Fencer
-            </label>
-            <select
-              id="dash-fencer"
-              value={selectedFencer}
-              onChange={(e) => setSelectedFencer(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900"
-            >
-              <option value="all">All Fencers</option>
-              {fencers.map((f) => (
-                <option key={f.id} value={f.name}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
+          <div
+            role="radiogroup"
+            aria-label="Filter by fencer"
+            className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl"
+          >
+            {FENCER_TOGGLE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selectedFencer === opt.value}
+                onClick={() => setSelectedFencer(opt.value)}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition ${
+                  selectedFencer === opt.value
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
