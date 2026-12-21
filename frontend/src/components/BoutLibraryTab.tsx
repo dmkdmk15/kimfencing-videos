@@ -143,10 +143,11 @@ export function BoutLibraryTab({
   // Inline metadata editing state
   const [editingMeta, setEditingMeta] = useState<boolean>(false);
   const [savingMeta, setSavingMeta] = useState<boolean>(false);
+  const [metaError, setMetaError] = useState<string | null>(null);
   const [editFencer, setEditFencer] = useState<string>("");
   const [editOpponent, setEditOpponent] = useState<string>("");
   const [editOppHand, setEditOppHand] = useState<"Right" | "Left">("Right");
-  const [editSide, setEditSide] = useState<"Left" | "Right">("Left");
+  const [editSide, setEditSide] = useState<"Auto" | "Left" | "Right">("Auto");
   const [editTournamentName, setEditTournamentName] = useState<string>("");
   const [editEventType, setEditEventType] = useState<string>("Y14");
   const [editRound, setEditRound] = useState<string>("Pool");
@@ -219,12 +220,17 @@ export function BoutLibraryTab({
     setEditFencer(bout.fencer_name);
     setEditOpponent(bout.opponent_name);
     setEditOppHand(bout.opponent_handedness);
-    setEditSide(bout.fencer_side);
+    setEditSide(
+      bout.fencer_side === "Left" || bout.fencer_side === "Right"
+        ? bout.fencer_side
+        : "Auto"
+    );
     setEditTournamentName(parsed.tournamentName);
     setEditEventType(parsed.eventType);
     setEditRound(parsed.round);
     setEditDate(bout.bout_date);
     setEditScore(bout.final_score ?? "");
+    setMetaError(null);
     setEditingMeta(true);
   }
 
@@ -233,11 +239,19 @@ export function BoutLibraryTab({
     [editingMeta, editScore, editRound, editEventType]
   );
 
+  const editTriggersReportRefresh = Boolean(
+    boutDetail &&
+      (editFencer.trim().toLowerCase() !== boutDetail.fencer_name.trim().toLowerCase() ||
+        editOpponent.trim().toLowerCase() !== boutDetail.opponent_name.trim().toLowerCase())
+  );
+
   async function handleSaveMetadata() {
     if (!boutDetail) return;
     if (!editTournamentName.trim() || !editOpponent.trim()) return;
     if (validateCombinedScoreString(editScore, editRound, editEventType)) return;
+    const willRefreshReports = editTriggersReportRefresh;
     setSavingMeta(true);
+    setMetaError(null);
     try {
       const updated = await patchBoutMetadata(boutDetail.id, {
         fencer_name: editFencer,
@@ -250,9 +264,15 @@ export function BoutLibraryTab({
       });
       setBoutDetail(updated);
       setEditingMeta(false);
-      setStatusMessage("Bout details updated.");
+      setStatusMessage(
+        willRefreshReports
+          ? "Bout details, Bout Report, and Scouting Reports updated."
+          : "Bout details updated."
+      );
       await fetchBouts();
       await onDataChanged();
+    } catch (err) {
+      setMetaError(err instanceof Error ? err.message : "Could not save bout details.");
     } finally {
       setSavingMeta(false);
     }
@@ -573,9 +593,13 @@ export function BoutLibraryTab({
                       </label>
                       <select
                         value={editSide}
-                        onChange={(e) => setEditSide(e.target.value === "Right" ? "Right" : "Left")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setEditSide(v === "Right" ? "Right" : v === "Left" ? "Left" : "Auto");
+                        }}
                         className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
                       >
+                        <option value="Auto">Auto</option>
                         <option value="Left">Left</option>
                         <option value="Right">Right</option>
                       </select>
@@ -604,11 +628,24 @@ export function BoutLibraryTab({
                     </div>
                   </div>
 
+                  {metaError ? (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                      {metaError}
+                    </div>
+                  ) : null}
+
+                  {editTriggersReportRefresh ? (
+                    <p className="text-xs text-sky-800 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2">
+                      Changing Fencer or Opponent will automatically refresh this Bout Report, update the new Scouting Report, and reconcile the previous Scouting Report.
+                    </p>
+                  ) : null}
+
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
+                      disabled={savingMeta}
                       onClick={() => setEditingMeta(false)}
-                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                     >
                       Cancel
                     </button>
@@ -619,7 +656,11 @@ export function BoutLibraryTab({
                       className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                       {savingMeta ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                      Save Changes
+                      {savingMeta && editTriggersReportRefresh
+                        ? "Updating Reports..."
+                        : savingMeta
+                        ? "Saving..."
+                        : "Save Changes"}
                     </button>
                   </div>
                 </div>

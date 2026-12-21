@@ -190,7 +190,7 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "strip_zone": {
                         "type": "string",
                         "enum": [z.value for z in StripZone],
-                        "description": "Physical strip location relative to our fencer's side: own_warning_box (our 2m box), defending_half (our half between en-garde & warning line), middle (between en-garde lines), attacking_half (opponent's half between en-garde & warning line), opponent_warning_box (opponent's 2m box).",
+                        "description": "Physical strip location relative to our fencer's side, anchored at the midpoint between the two fencers at the moment of the touch (or the warning box if the retreating fencer is inside their 2m box): own_warning_box, defending_half (our en-garde to warning line), middle (between en-garde lines), attacking_half (opponent's en-garde to warning line), opponent_warning_box.",
                     },
                     "phase": {
                         "type": "string",
@@ -329,7 +329,7 @@ class BoutMetadataPatchInput(BaseModel):
     fencer_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     opponent_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     opponent_handedness: Optional[Literal["Right", "Left"]] = None
-    fencer_side: Optional[Literal["Left", "Right"]] = None
+    fencer_side: Optional[Literal["Auto", "Left", "Right"]] = None
     tournament_event: Optional[str] = Field(default=None, min_length=1, max_length=160)
     final_score: Optional[str] = Field(default=None, max_length=120)
     bout_date: Optional[str] = Field(default=None, max_length=20)

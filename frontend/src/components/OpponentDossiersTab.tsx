@@ -7,10 +7,8 @@ import {
   Mail,
   Search,
   Target,
-  Trash2,
 } from "lucide-react";
 import {
-  deleteOpponentDossier,
   emailScoutingReport,
   getOpponentScoutingCard,
   listScoutingReports,
@@ -118,7 +116,6 @@ export function OpponentDossiersTab({
   selectedOpponentFencer,
   onSelectOpponent,
   onOpenBout,
-  onRefreshOpponents,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [fencerFilter, setFencerFilter] = useState<string>("");
@@ -128,12 +125,6 @@ export function OpponentDossiersTab({
   const [card, setCard] = useState<OpponentScoutingCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [deletingKey, setDeletingKey] = useState<string | null>(null);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
-    id: number;
-    name: string;
-    fencerName?: string;
-  } | null>(null);
 
   const opponentsSignature = useMemo(
     () => opponents.map((o) => `${o.id}:${o.dossier_updated_at || ""}:${o.bouts_count}`).join("|"),
@@ -234,68 +225,6 @@ export function OpponentDossiersTab({
     }
   }
 
-  async function confirmDeleteScoutingReport() {
-    if (!confirmDeleteTarget) return;
-    const { id, fencerName } = confirmDeleteTarget;
-    const key = `${id}-${fencerName || "all"}`;
-    setConfirmDeleteTarget(null);
-    setDeletingKey(key);
-    try {
-      await deleteOpponentDossier(id, fencerName);
-      if (selectedOpponentId === id && (!fencerName || selectedOpponentFencer === fencerName)) {
-        onSelectOpponent(null, null);
-      }
-      await onRefreshOpponents();
-      const updated = await listScoutingReports(fencerFilter || undefined);
-      setReports(updated);
-    } finally {
-      setDeletingKey(null);
-    }
-  }
-
-  const deleteConfirmModal = confirmDeleteTarget ? (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
-      onClick={() => setConfirmDeleteTarget(null)}
-    >
-      <div
-        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="space-y-1.5">
-          <h3 className="text-base font-bold text-slate-900">Delete Scouting Report?</h3>
-          <p className="text-sm text-slate-600">
-            Are you sure you want to delete the scouting report for{" "}
-            <span className="font-semibold text-slate-900">{confirmDeleteTarget.name}</span>
-            {confirmDeleteTarget.fencerName ? (
-              <>
-                {" "}
-                (for <span className="font-semibold text-slate-900">{confirmDeleteTarget.fencerName}</span>)
-              </>
-            ) : null}
-            ? Underlying bout reports will remain in your Bout Library.
-          </p>
-        </div>
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setConfirmDeleteTarget(null)}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void confirmDeleteScoutingReport()}
-            className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
-          >
-            Delete Report
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
-
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailStatus, setEmailStatus] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -350,22 +279,6 @@ export function OpponentDossiersTab({
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? "Copied!" : "Copy Report"}
-              </button>
-              <button
-                type="button"
-                disabled={deletingKey === `${card.opponent.id}-${card.opponent.fencer_name || "all"}`}
-                onClick={() =>
-                  setConfirmDeleteTarget({
-                    id: card.opponent.id,
-                    name: card.opponent.name,
-                    fencerName: card.opponent.fencer_name || undefined,
-                  })
-                }
-                title="Delete scouting report"
-                aria-label="Delete scouting report"
-                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-50"
-              >
-                <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ) : null}
@@ -596,7 +509,6 @@ export function OpponentDossiersTab({
             </section>
           </article>
         )}
-        {deleteConfirmModal}
       </div>
     );
   }
@@ -735,31 +647,11 @@ export function OpponentDossiersTab({
                     <p className="text-xs text-slate-400 italic">Scouting report pending first bout analysis.</p>
                   )}
                 </div>
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="button"
-                    disabled={deletingKey === cardKey}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirmDeleteTarget({
-                        id: opp.id,
-                        name: opp.name,
-                        fencerName: opp.fencer_name || undefined,
-                      });
-                    }}
-                    title="Delete scouting report"
-                    aria-label="Delete scouting report"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
               </div>
             );
           })}
         </div>
       )}
-      {deleteConfirmModal}
     </div>
   );
 }

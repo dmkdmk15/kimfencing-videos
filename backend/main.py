@@ -678,12 +678,40 @@ def create_app(
         payload: BoutMetadataPatchInput,
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
     ) -> dict[str, Any]:
+        existing = current_repo.get_bout(bout_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        old_fencer = existing["fencer_name"]
+        old_opponent_id = existing["opponent_id"]
+
         updates = payload.model_dump(exclude_unset=True)
         updated = current_repo.update_bout_metadata(bout_id, updates)
         if not updated:
             raise HTTPException(status_code=404, detail="Bout not found.")
-        return {"bout": updated}
+
+        fencer_changed = old_fencer.strip().lower() != updated["fencer_name"].strip().lower()
+        opponent_changed = old_opponent_id != updated["opponent_id"]
+        reports_refreshed = False
+
+        if fencer_changed or opponent_changed:
+            try:
+                updated, _ = await current_pipeline.resynthesize_bout_and_dossier(
+                    bout_id=bout_id,
+                )
+                await current_pipeline.reconcile_opponent_dossier_after_bout_delete(
+                    old_opponent_id, fencer_name=old_fencer
+                )
+                reports_refreshed = True
+            except Exception as exc:
+                logger.warning(
+                    "Bout %s metadata updated, but failed to refresh reports after fencer/opponent change: %s",
+                    bout_id,
+                    exc,
+                )
+
+        return {"bout": updated, "reports_refreshed": reports_refreshed}
 
     @app.patch("/api/bouts/{bout_id}/touches/{touch_id}")
     async def patch_touch(

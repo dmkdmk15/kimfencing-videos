@@ -250,7 +250,7 @@ export async function patchBoutMetadata(
     fencer_name?: string;
     opponent_name?: string;
     opponent_handedness?: "Right" | "Left";
-    fencer_side?: "Left" | "Right";
+    fencer_side?: "Auto" | "Left" | "Right";
     tournament_event?: string;
     final_score?: string;
     bout_date?: string;

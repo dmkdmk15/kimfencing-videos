@@ -203,7 +203,7 @@ export interface BoutSummary {
   opponent_id: number;
   opponent_name: string;
   opponent_handedness: "Right" | "Left";
-  fencer_side: "Left" | "Right";
+  fencer_side: "Auto" | "Left" | "Right";
   visual_identifier: string | null;
   tournament_event: string;
   final_score: string | null;
