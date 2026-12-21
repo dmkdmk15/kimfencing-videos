@@ -21,6 +21,7 @@ import {
   type OpponentScoutingCard,
   type OpponentSummary,
 } from "../types";
+import { StripZonePerformance } from "./StripZonePerformance";
 
 interface OpponentDossiersTabProps {
   fencers: Fencer[];
@@ -536,6 +537,19 @@ export function OpponentDossiersTab({
                   ) : null}
                 </section>
               </>
+            ) : null}
+
+            {/* Performance by Strip Zone vs. Opponent */}
+            {card.strip_zones && card.strip_zones.some((z) => z.total > 0) ? (
+              <StripZonePerformance
+                zones={card.strip_zones}
+                subtitle={
+                  card.opponent.fencer_name
+                    ? `Touches scored vs. received by strip zone (${card.opponent.fencer_name} vs. ${card.opponent.name})`
+                    : `Touches scored vs. received by strip zone across logged bouts vs. ${card.opponent.name}`
+                }
+                variant="embedded"
+              />
             ) : null}
 
             {/* 5. Underlying Bouts */}

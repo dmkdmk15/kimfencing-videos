@@ -263,13 +263,7 @@ export interface DashboardMetrics {
     label: string;
     counts: Record<string, number>;
   }[];
-  strip_zones: {
-    strip_zone: StripZone;
-    touches_for: number;
-    touches_against: number;
-    total: number;
-    win_pct: number;
-  }[];
+  strip_zones: StripZoneStat[];
   error_type_totals: {
     tactical: number;
     execution: number;
@@ -291,6 +285,14 @@ export interface DashboardMetrics {
     execution_pct: number;
     both_pct: number;
   }[];
+}
+
+export interface StripZoneStat {
+  strip_zone: StripZone;
+  touches_for: number;
+  touches_against: number;
+  total: number;
+  win_pct: number;
 }
 
 export interface RematchCue {
@@ -325,6 +327,7 @@ export interface OpponentScoutingCard {
     updated_at: string;
   } | null;
   top_tendencies: { tag: string; count: number }[];
+  strip_zones?: StripZoneStat[];
   bouts: BoutSummary[];
 }
 

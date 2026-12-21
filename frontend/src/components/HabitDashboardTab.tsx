@@ -4,10 +4,10 @@ import { getDashboardMetrics } from "../api";
 import {
   formatEnumLabel,
   getHabitDescription,
-  STRIP_ZONES,
   type DashboardMetrics,
   type Fencer,
 } from "../types";
+import { StripZonePerformance } from "./StripZonePerformance";
 
 interface HabitDashboardTabProps {
   fencers: Fencer[];
@@ -276,84 +276,7 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
           </div>
 
           {/* 2. Compact Horizontal Visual Strip Diagram */}
-          <section className="bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Performance by Strip Zone
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Touches scored vs. received from your end line to your opponent&apos;s end line
-                </p>
-              </div>
-              <div className="flex items-center gap-4 text-xs font-semibold">
-                <span className="inline-flex items-center gap-1.5 text-emerald-700">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" /> Touches Scored
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-rose-700">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-rose-600" /> Touches Received
-                </span>
-              </div>
-            </div>
-
-            {/* Horizontal Fencing Strip (Piste) Visual */}
-            <div className="rounded-xl border border-slate-300 bg-slate-50 p-2 sm:p-3">
-              <div className="grid grid-cols-5 divide-x divide-slate-300 rounded-lg overflow-hidden border border-slate-300 bg-white">
-                {metrics.strip_zones.map((zone) => {
-                  const meta = STRIP_ZONES.find((z) => z.value === zone.strip_zone);
-                  const forPct = zone.total > 0 ? (zone.touches_for / zone.total) * 100 : 0;
-                  const againstPct = zone.total > 0 ? (zone.touches_against / zone.total) * 100 : 0;
-                  const isMiddle = zone.strip_zone === "middle";
-                  const tintClass =
-                    zone.total === 0
-                      ? "bg-slate-50/70"
-                      : zone.win_pct >= 55
-                      ? "bg-emerald-50/60"
-                      : zone.win_pct <= 45
-                      ? "bg-rose-50/60"
-                      : "bg-slate-50/50";
-
-                  return (
-                    <div
-                      key={zone.strip_zone}
-                      className={`relative px-1.5 py-2.5 sm:px-3 sm:py-3 text-center flex flex-col justify-between gap-1.5 ${tintClass}`}
-                    >
-                      {isMiddle ? (
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-1/2 w-px border-l border-dashed border-slate-300"
-                        />
-                      ) : null}
-
-                      <p className="relative z-10 text-[10px] sm:text-xs font-bold text-slate-800 leading-tight truncate">
-                        <span className="sm:hidden">{meta?.shortLabel ?? formatEnumLabel(zone.strip_zone)}</span>
-                        <span className="hidden sm:inline">{meta?.label ?? formatEnumLabel(zone.strip_zone)}</span>
-                      </p>
-
-                      <div className="relative z-10">
-                        <p className="font-mono text-sm sm:text-lg font-bold text-slate-900 tabular-nums">
-                          {zone.total > 0 ? `${zone.win_pct}%` : "—"}
-                        </p>
-                        <p className="font-mono text-[10px] sm:text-[11px] text-slate-600 tabular-nums">
-                          {zone.touches_for}–{zone.touches_against}
-                        </p>
-                      </div>
-
-                      <div className="relative z-10 h-2 rounded-full bg-slate-200 overflow-hidden flex">
-                        <div className="bg-emerald-600 h-full" style={{ width: `${forPct}%` }} />
-                        <div className="bg-rose-600 h-full" style={{ width: `${againstPct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex items-center justify-between text-[10px] font-medium text-slate-400 px-1 mt-1.5">
-                <span>← Own End Line</span>
-                <span>Center Line</span>
-                <span>Opponent End Line →</span>
-              </div>
-            </div>
-          </section>
+          <StripZonePerformance zones={metrics.strip_zones} />
 
           {/* 3. Tactical vs Execution Error % Over Time (Aggregated by Date) */}
           <section className="bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">

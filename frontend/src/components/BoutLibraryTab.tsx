@@ -25,6 +25,7 @@ import {
   resynthesizeBoutDossier,
 } from "../api";
 import { ScoreProgressionChart } from "./ScoreProgressionChart";
+import { computeStripZoneStats, StripZonePerformance } from "./StripZonePerformance";
 import { validateCombinedScoreString } from "../scoreValidation";
 import {
   BOUT_PHASES,
@@ -776,6 +777,15 @@ export function BoutLibraryTab({
                   </div>
                 );
               })()}
+
+              {/* Performance by Strip Zone (Bout-Level) */}
+              {boutDetail.touches && boutDetail.touches.length > 0 ? (
+                <StripZonePerformance
+                  zones={computeStripZoneStats(boutDetail.touches)}
+                  subtitle={`Touches scored vs. received by strip zone in this bout (${boutDetail.fencer_name}'s perspective)`}
+                  variant="embedded"
+                />
+              ) : null}
 
               {/* Tactical vs Execution & What Worked */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

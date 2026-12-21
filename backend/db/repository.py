@@ -1520,39 +1520,7 @@ class SQLiteFencingRepository:
         top_error_tags = [item["habit_tag"] for item in habit_errors[:5]]
 
         # 2. Strip zone win/loss breakdown (ordered left-to-right from own box to opponent box)
-        ordered_zones = [
-            StripZone.OWN_WARNING_BOX.value,
-            StripZone.DEFENDING_HALF.value,
-            StripZone.MIDDLE.value,
-            StripZone.ATTACKING_HALF.value,
-            StripZone.OPPONENT_WARNING_BOX.value,
-        ]
-        zone_map: dict[str, dict[str, int]] = {
-            z: {"touches_for": 0, "touches_against": 0} for z in ordered_zones
-        }
-        for r in touch_rows:
-            z = r["strip_zone"]
-            if z not in zone_map:
-                zone_map[z] = {"touches_for": 0, "touches_against": 0}
-            if r["result"] == "touch_for":
-                zone_map[z]["touches_for"] += 1
-            else:
-                zone_map[z]["touches_against"] += 1
-
-        strip_zones = []
-        for z in ordered_zones:
-            tf_cnt = zone_map[z]["touches_for"]
-            ta_cnt = zone_map[z]["touches_against"]
-            total_z = tf_cnt + ta_cnt
-            strip_zones.append(
-                {
-                    "strip_zone": z,
-                    "touches_for": tf_cnt,
-                    "touches_against": ta_cnt,
-                    "total": total_z,
-                    "win_pct": round((tf_cnt / total_z) * 100, 1) if total_z else 0.0,
-                }
-            )
+        strip_zones = self._build_strip_zone_stats(touch_rows)
 
         # 3. Per-bout time series for habit trends and tactical vs execution ratio
         bout_touch_buckets: dict[str, list[sqlite3.Row]] = {b["id"]: [] for b in bout_rows}
@@ -1801,6 +1769,43 @@ class SQLiteFencingRepository:
                 ).fetchall()
             return [self._row_to_bout_summary(r) for r in rows]
 
+    @staticmethod
+    def _build_strip_zone_stats(touch_rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+        ordered_zones = [
+            StripZone.OWN_WARNING_BOX.value,
+            StripZone.DEFENDING_HALF.value,
+            StripZone.MIDDLE.value,
+            StripZone.ATTACKING_HALF.value,
+            StripZone.OPPONENT_WARNING_BOX.value,
+        ]
+        zone_map: dict[str, dict[str, int]] = {
+            z: {"touches_for": 0, "touches_against": 0} for z in ordered_zones
+        }
+        for r in touch_rows:
+            z = r["strip_zone"]
+            if z not in zone_map:
+                zone_map[z] = {"touches_for": 0, "touches_against": 0}
+            if r["result"] == "touch_for":
+                zone_map[z]["touches_for"] += 1
+            else:
+                zone_map[z]["touches_against"] += 1
+
+        strip_zones = []
+        for z in ordered_zones:
+            tf_cnt = zone_map[z]["touches_for"]
+            ta_cnt = zone_map[z]["touches_against"]
+            total_z = tf_cnt + ta_cnt
+            strip_zones.append(
+                {
+                    "strip_zone": z,
+                    "touches_for": tf_cnt,
+                    "touches_against": ta_cnt,
+                    "total": total_z,
+                    "win_pct": round((tf_cnt / total_z) * 100, 1) if total_z else 0.0,
+                }
+            )
+        return strip_zones
+
     def get_opponent_scouting_card(
         self, opponent_id: int, fencer_name: Optional[str] = None
     ) -> Optional[dict[str, Any]]:
@@ -1856,6 +1861,28 @@ class SQLiteFencingRepository:
         if not target_fencer and dossier and dossier.get("fencer_name"):
             target_fencer = dossier["fencer_name"]
         bouts = self.list_bouts_for_opponent(opponent_id, fencer_name=target_fencer or None)
+        with self._connect() as conn:
+            if target_fencer:
+                zone_touch_rows = conn.execute(
+                    """
+                    SELECT t.strip_zone, t.result
+                    FROM touches t
+                    JOIN bouts b ON b.id = t.bout_id
+                    WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                    """,
+                    (opponent_id, target_fencer),
+                ).fetchall()
+            else:
+                zone_touch_rows = conn.execute(
+                    """
+                    SELECT t.strip_zone, t.result
+                    FROM touches t
+                    JOIN bouts b ON b.id = t.bout_id
+                    WHERE b.opponent_id = ?
+                    """,
+                    (opponent_id,),
+                ).fetchall()
+        strip_zones = self._build_strip_zone_stats(zone_touch_rows)
         return {
             "opponent": {
                 "id": opp["id"],
@@ -1869,5 +1896,6 @@ class SQLiteFencingRepository:
             "top_tendencies": [
                 {"tag": r["opp_tendency"], "count": r["cnt"]} for r in tendency_rows
             ],
+            "strip_zones": strip_zones,
             "bouts": bouts,
         }
