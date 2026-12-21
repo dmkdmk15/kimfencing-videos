@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,8 @@ from fastapi.responses import RedirectResponse
 from backend.config import Settings
 from backend.db.repository import FencingRepositoryProtocol
 from backend.services.http_client import HttpTransportProtocol
+
+logger = logging.getLogger(__name__)
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -189,15 +192,27 @@ def require_family_user(
         settings.session_ttl_seconds,
     )
     if not cookie_data or not cookie_data.get("sid"):
+        if raw_session_cookie:
+            logger.warning("Auth rejected: invalid or expired kf_session cookie signature.")
         raise HTTPException(status_code=401, detail="Authentication required.")
 
     user_session = repo.get_user_session(cookie_data["sid"])
     if not user_session:
+        gcs_sync = getattr(request.app.state, "gcs_sync", None)
+        if gcs_sync is not None:
+            try:
+                if gcs_sync.download_if_exists():
+                    user_session = repo.get_user_session(cookie_data["sid"])
+            except Exception as exc:
+                logger.warning("GCS snapshot reload during session lookup failed: %s", exc)
+    if not user_session:
+        logger.warning("Auth rejected: validly signed session not found in DB.")
         raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
 
     expires_at = _parse_iso_dt(user_session.get("expires_at"))
     if expires_at and expires_at <= datetime.now(timezone.utc):
         repo.delete_user_session(user_session["id"])
+        logger.warning("Auth rejected: session expired for %s.", user_session.get("email"))
         raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
 
     email = (user_session.get("email") or "").strip().lower()

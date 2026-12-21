@@ -76,10 +76,12 @@ export function App() {
     }
 
     getAuthMe()
-      .then(async (me) => {
+      .then((me) => {
         setUser(me);
         setAuthState("authed");
-        await refreshAll();
+        void refreshAll().catch((err) => {
+          console.error("Initial data refresh failed after authentication:", err);
+        });
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 403) {
