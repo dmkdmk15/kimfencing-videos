@@ -7,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Trash2,
   X,
   XCircle,
 } from "lucide-react";
@@ -563,21 +562,14 @@ export function SubmitQueueTab({
 
   const [clearingCompleted, setClearingCompleted] = useState(false);
 
-  async function handleDeleteJob(jobId: string) {
-    try {
-      await deleteJob(jobId);
-      await onRefreshJobs();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not delete job.");
-    }
-  }
-
   async function handleClearCompleted() {
-    const completed = jobs.filter((j) => j.status === "complete");
-    if (completed.length === 0) return;
+    const clearable = jobs.filter(
+      (j) => j.status === "complete" || j.status === "failed"
+    );
+    if (clearable.length === 0) return;
     setClearingCompleted(true);
     try {
-      await Promise.all(completed.map((j) => deleteJob(j.id)));
+      await Promise.all(clearable.map((j) => deleteJob(j.id)));
       await onRefreshJobs();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not clear completed jobs.");
@@ -1185,7 +1177,7 @@ export function SubmitQueueTab({
           <h2 className="text-lg font-bold tracking-tight text-slate-900">
             Video Analysis Queue
           </h2>
-          {jobs.some((j) => j.status === "complete") ? (
+          {jobs.some((j) => j.status === "complete" || j.status === "failed") ? (
             <button
               type="button"
               disabled={clearingCompleted}
@@ -1207,6 +1199,12 @@ export function SubmitQueueTab({
               const isFailed = job.status === "failed";
               const isComplete = job.status === "complete";
               const currentIdx = getStepIndex(job.status);
+              const hasActions = Boolean(
+                job.bout_id ||
+                  (isComplete && job.opponent_id) ||
+                  (!isComplete && !isFailed) ||
+                  (isFailed && (job.can_retry || job.bout_id))
+              );
 
               return (
                 <article
@@ -1265,54 +1263,47 @@ export function SubmitQueueTab({
                     </p>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {job.bout_id ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenBout(job.bout_id!)}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        Bout Report
-                      </button>
-                    ) : null}
-                    {isComplete && job.opponent_id ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenOpponent(job.opponent_id!, job.metadata.fencer_name)}
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                      >
-                        Scouting Report
-                      </button>
-                    ) : null}
-                    {!isComplete && !isFailed ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleCancelJob(job.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                      >
-                        <XCircle className="w-3.5 h-3.5" /> Cancel
-                      </button>
-                    ) : null}
-                    {isFailed && (job.can_retry || job.bout_id) ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleRetry(job.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        {job.bout_id ? "Retry Report" : "Retry Analysis"}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteJob(job.id)}
-                      title="Delete request"
-                      aria-label="Delete request"
-                      className="ml-auto inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-600 px-2 py-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {hasActions ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {job.bout_id ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenBout(job.bout_id!)}
+                          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          Bout Report
+                        </button>
+                      ) : null}
+                      {isComplete && job.opponent_id ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenOpponent(job.opponent_id!, job.metadata.fencer_name)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                        >
+                          Scouting Report
+                        </button>
+                      ) : null}
+                      {!isComplete && !isFailed ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelJob(job.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Cancel
+                        </button>
+                      ) : null}
+                      {isFailed && (job.can_retry || job.bout_id) ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRetry(job.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          {job.bout_id ? "Retry Report" : "Retry Analysis"}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </article>
               );
             })}
