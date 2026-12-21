@@ -7,6 +7,8 @@ import {
   type DashboardMetrics,
   type Fencer,
 } from "../types";
+import { MomentumClutchStats } from "./MomentumClutchStats";
+import { PhasePerformance } from "./PhasePerformance";
 import { StripZonePerformance } from "./StripZonePerformance";
 
 interface HabitDashboardTabProps {
@@ -293,6 +295,16 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
 
           {/* 2. Compact Horizontal Visual Strip Diagram */}
           <StripZonePerformance zones={metrics.strip_zones} />
+
+          {/* 2b. Performance by Bout Phase */}
+          {metrics.phase_stats && metrics.phase_stats.length > 0 ? (
+            <PhasePerformance phases={metrics.phase_stats} />
+          ) : null}
+
+          {/* 2c. Momentum & Clutch Splits */}
+          {metrics.momentum_stats ? (
+            <MomentumClutchStats stats={metrics.momentum_stats} />
+          ) : null}
 
           {/* 3. Tactical vs Execution Error % Over Time (Aggregated by Date) */}
           <section className="bg-white border border-strip-hairline rounded-2xl p-5 shadow-sm space-y-4">

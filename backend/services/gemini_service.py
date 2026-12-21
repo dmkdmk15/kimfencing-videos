@@ -230,7 +230,9 @@ class GeminiFencingService:
             f"(5) the provided final/period scores and score progression. "
             f"{fencer_id_rule}"
             f"Log every scoring touch (and major tactical turning points). "
-            f"Use ONLY the allowed enum values for strip_zone, phase, error_type, and habit_tag. "
+            f"Use ONLY the allowed enum values for strip_zone, phase, error_type, habit_tag, action_type, and target_line. "
+            f"For every touch, also tag action_type (the scoring fencer's primary blade action/finish, e.g. direct_attack, compound_feint, beat_attack, parry_4_riposte, parry_6_riposte, circle_6_riposte, other_parry_riposte, attack_in_prep, counterattack, remise, other) "
+            f"and target_line (where the valid touch landed on the lamé: inside_chest, outside_chest, low_line, shoulder_flick, or unknown if obscured). "
             f"STRIP ZONE GEOMETRY (STRICTLY PHYSICAL LOCATION ON THE 14m STRIP — NEVER INFER FROM WHO SCORED OR WHO ATTACKED): "
             f"First identify which end of the strip belongs to {fencer_name} (Left or Right on screen) from the en-garde positions. "
             f"For EVERY touch, classify strip_zone solely by the physical midpoint between the two fencers relative to the strip floor lines at the moment of the touch "
@@ -456,6 +458,8 @@ class GeminiFencingService:
                         "result": t["result"],
                         "error_type": t["error_type"],
                         "habit_tag": t["habit_tag"],
+                        "action_type": t.get("action_type"),
+                        "target_line": t.get("target_line"),
                         "opp_tendency": t["opp_tendency"],
                         "action_summary": t["action_summary"],
                         "needs_verification": t["needs_verification"],
@@ -556,6 +560,8 @@ class GeminiFencingService:
                     "result": t["result"],
                     "error_type": t["error_type"],
                     "habit_tag": t["habit_tag"],
+                    "action_type": t.get("action_type"),
+                    "target_line": t.get("target_line"),
                     "opp_tendency": t.get("opp_tendency"),
                     "action_summary": t["action_summary"],
                     "needs_verification": t["needs_verification"],
@@ -592,3 +598,91 @@ class GeminiFencingService:
         if not output_text:
             raise RuntimeError("Gemini returned an empty response for bout report update.")
         return json.loads(output_text)
+
+    def backfill_touch_action_and_target(
+        self,
+        touches: list[dict[str, Any]],
+        batch_size: int = 40,
+    ) -> list[dict[str, Any]]:
+        """Infer action_type and target_line for legacy touches from existing text metadata."""
+        if not touches:
+            return []
+        from backend.schemas import ActionType, TargetLine
+
+        client = self._get_client()
+        valid_actions = {a.value for a in ActionType}
+        valid_targets = {t.value for t in TargetLine}
+        backfill_schema: dict[str, Any] = {
+            "type": "OBJECT",
+            "properties": {
+                "items": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "id": {"type": "INTEGER"},
+                            "action_type": {"type": "STRING", "enum": [a.value for a in ActionType]},
+                            "target_line": {"type": "STRING", "enum": [t.value for t in TargetLine]},
+                        },
+                        "required": ["id", "action_type", "target_line"],
+                    },
+                }
+            },
+            "required": ["items"],
+        }
+        system_prompt = (
+            "You are a foil fencing analyst backfilling structured tags from existing touch descriptions. "
+            "For each touch, classify:\n"
+            "1) action_type: the scoring fencer's primary blade action/finish using ONLY the allowed enum values "
+            "(direct_attack, compound_feint, beat_attack, parry_4_riposte, parry_6_riposte, circle_6_riposte, "
+            "other_parry_riposte, attack_in_prep, counterattack, remise, other). Infer from action_summary, "
+            "habit_tag, and phase; use 'other' only if genuinely ambiguous.\n"
+            "2) target_line: ONLY choose inside_chest, outside_chest, low_line, or shoulder_flick if action_summary "
+            "explicitly mentions or clearly implies where the touch landed; otherwise ALWAYS use 'unknown' (do not guess)."
+        )
+
+        results: list[dict[str, Any]] = []
+        for i in range(0, len(touches), batch_size):
+            batch = [
+                {
+                    "id": t["id"],
+                    "phase": t.get("phase"),
+                    "result": t.get("result"),
+                    "habit_tag": t.get("habit_tag"),
+                    "action_summary": t.get("action_summary"),
+                }
+                for t in touches[i : i + batch_size]
+            ]
+
+            def _run_batch() -> dict[str, Any]:
+                interaction = client.interactions.create(
+                    model=self.settings.gemini_model,
+                    system_instruction=system_prompt,
+                    input=json.dumps({"touches": batch}, indent=2),
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": backfill_schema,
+                    },
+                    generation_config={"max_output_tokens": 8192},
+                )
+                output_text = getattr(interaction, "output_text", None)
+                if not output_text:
+                    raise RuntimeError("Gemini returned empty response for touch backfill.")
+                return json.loads(output_text)
+
+            parsed = _call_with_transient_retry(_run_batch, label="touch backfill")
+            for item in parsed.get("items", []):
+                tid = item.get("id")
+                act = item.get("action_type")
+                tgt = item.get("target_line")
+                if tid is None:
+                    continue
+                results.append(
+                    {
+                        "id": int(tid),
+                        "action_type": act if act in valid_actions else ActionType.OTHER.value,
+                        "target_line": tgt if tgt in valid_targets else TargetLine.UNKNOWN.value,
+                    }
+                )
+        return results

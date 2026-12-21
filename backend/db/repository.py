@@ -13,6 +13,7 @@ from backend.schemas import (
     NEGATIVE_HABIT_TAGS,
     POSITIVE_HABIT_TAGS,
     BoutAnalysisOutput,
+    BoutPhase,
     OpponentDossierOutput,
     StripZone,
     normalize_strip_zone,
@@ -383,6 +384,8 @@ class SQLiteFencingRepository:
                     result TEXT NOT NULL,
                     error_type TEXT NOT NULL,
                     habit_tag TEXT NOT NULL,
+                    action_type TEXT,
+                    target_line TEXT,
                     opp_tendency TEXT,
                     action_summary TEXT NOT NULL,
                     needs_verification INTEGER NOT NULL DEFAULT 0,
@@ -404,6 +407,15 @@ class SQLiteFencingRepository:
                 conn.execute(
                     "ALTER TABLE bouts ADD COLUMN for_next_time_json TEXT NOT NULL DEFAULT '[]'"
                 )
+
+            touch_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(touches)").fetchall()
+            }
+            if "action_type" not in touch_cols:
+                conn.execute("ALTER TABLE touches ADD COLUMN action_type TEXT")
+            if "target_line" not in touch_cols:
+                conn.execute("ALTER TABLE touches ADD COLUMN target_line TEXT")
 
             # Migrate legacy single-per-opponent opponent_dossiers table to composite (opponent_id, fencer_name)
             dossier_cols = {
@@ -1104,8 +1116,9 @@ class SQLiteFencingRepository:
                     INSERT INTO touches (
                         bout_id, touch_order, period, timestamp, score_before,
                         strip_zone, phase, result, error_type, habit_tag,
+                        action_type, target_line,
                         opp_tendency, action_summary, needs_verification, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         bout_id,
@@ -1118,6 +1131,8 @@ class SQLiteFencingRepository:
                         touch.result.value,
                         touch.error_type.value,
                         touch.habit_tag.value,
+                        touch.action_type.value if touch.action_type else None,
+                        touch.target_line.value if touch.target_line else None,
                         touch.opp_tendency,
                         touch.action_summary,
                         1 if touch.needs_verification else 0,
@@ -1336,8 +1351,10 @@ class SQLiteFencingRepository:
             "needs_verification",
             "strip_zone",
             "phase",
+            "action_type",
+            "target_line",
         }
-        nullable_text_fields = {"score_before", "opp_tendency"}
+        nullable_text_fields = {"score_before", "opp_tendency", "action_type", "target_line"}
         set_clauses: list[str] = []
         params: list[Any] = []
         now = utcnow_iso()
@@ -1350,7 +1367,8 @@ class SQLiteFencingRepository:
                 set_clauses.append("needs_verification = ?")
                 params.append(1 if bool(value) else 0)
             elif key in nullable_text_fields:
-                cleaned = value.strip() if isinstance(value, str) else ""
+                raw = value.value if hasattr(value, "value") else value
+                cleaned = raw.strip() if isinstance(raw, str) else ""
                 set_clauses.append(f"{key} = ?")
                 params.append(cleaned if cleaned else None)
             elif key == "timestamp" and isinstance(value, str):
@@ -1385,6 +1403,47 @@ class SQLiteFencingRepository:
                 (touch_id, bout_id),
             ).fetchone()
             return self._row_to_touch(row)
+
+    def list_touches_missing_action_or_target(self, limit: int = 500) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, bout_id, phase, result, habit_tag, action_type, target_line, action_summary
+                FROM touches
+                WHERE action_type IS NULL OR TRIM(action_type) = ''
+                   OR target_line IS NULL OR TRIM(target_line) = ''
+                ORDER BY id ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def bulk_update_touch_action_and_target(self, updates: list[dict[str, Any]]) -> int:
+        if not updates:
+            return 0
+        now = utcnow_iso()
+        updated_count = 0
+        with self._connect() as conn:
+            for item in updates:
+                touch_id = item.get("id")
+                action_type = item.get("action_type")
+                target_line = item.get("target_line")
+                if not touch_id or (not action_type and not target_line):
+                    continue
+                cur = conn.execute(
+                    """
+                    UPDATE touches
+                    SET action_type = COALESCE(NULLIF(TRIM(action_type), ''), ?),
+                        target_line = COALESCE(NULLIF(TRIM(target_line), ''), ?),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (action_type, target_line, now, int(touch_id)),
+                )
+                if cur.rowcount > 0:
+                    updated_count += 1
+        return updated_count
 
     def delete_bout(self, bout_id: str) -> bool:
         with self._connect() as conn:
@@ -1432,6 +1491,8 @@ class SQLiteFencingRepository:
             "result": row["result"],
             "error_type": row["error_type"],
             "habit_tag": row["habit_tag"],
+            "action_type": row["action_type"] if "action_type" in row.keys() else None,
+            "target_line": row["target_line"] if "target_line" in row.keys() else None,
             "opp_tendency": row["opp_tendency"],
             "action_summary": row["action_summary"],
             "needs_verification": bool(row["needs_verification"]),
@@ -1606,6 +1667,8 @@ class SQLiteFencingRepository:
         ]
 
         err_total = tactical_total + execution_total + both_total
+        phase_stats = self._build_phase_stats(touch_rows)
+        momentum_stats = self._build_momentum_stats(touch_rows)
         return {
             "fencer_name": fencer_name or "All",
             "timeframe": timeframe,
@@ -1625,6 +1688,8 @@ class SQLiteFencingRepository:
             "top_error_tags": top_error_tags,
             "habit_trend_series": habit_trend_series,
             "strip_zones": strip_zones,
+            "phase_stats": phase_stats,
+            "momentum_stats": momentum_stats,
             "error_type_totals": {
                 "tactical": tactical_total,
                 "execution": execution_total,
@@ -1811,6 +1876,164 @@ class SQLiteFencingRepository:
             )
         return strip_zones
 
+    @staticmethod
+    def _build_phase_stats(touch_rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+        ordered_phases = [
+            BoutPhase.OFF_THE_LINE.value,
+            BoutPhase.OWN_MARCH.value,
+            BoutPhase.DEFENSE_VS_MARCH.value,
+            BoutPhase.PULL_SHORT_TAKEOVER.value,
+            BoutPhase.COUNTERATTACK_AIP.value,
+            BoutPhase.CLOSE_QUARTERS.value,
+        ]
+        phase_map: dict[str, dict[str, int]] = {
+            p: {"touches_for": 0, "touches_against": 0} for p in ordered_phases
+        }
+        for r in touch_rows:
+            p = r["phase"]
+            if p not in phase_map:
+                phase_map[p] = {"touches_for": 0, "touches_against": 0}
+            if r["result"] == "touch_for":
+                phase_map[p]["touches_for"] += 1
+            else:
+                phase_map[p]["touches_against"] += 1
+
+        phase_stats = []
+        for p in ordered_phases:
+            tf_cnt = phase_map[p]["touches_for"]
+            ta_cnt = phase_map[p]["touches_against"]
+            total_p = tf_cnt + ta_cnt
+            phase_stats.append(
+                {
+                    "phase": p,
+                    "touches_for": tf_cnt,
+                    "touches_against": ta_cnt,
+                    "total": total_p,
+                    "win_pct": round((tf_cnt / total_p) * 100, 1) if total_p else 0.0,
+                }
+            )
+        return phase_stats
+
+    @staticmethod
+    def _build_momentum_stats(touch_rows: list[sqlite3.Row]) -> dict[str, Any]:
+        def _new_bucket() -> dict[str, int]:
+            return {"touches_for": 0, "touches_against": 0}
+
+        def _record(bucket: dict[str, int], result: str) -> None:
+            if result == "touch_for":
+                bucket["touches_for"] += 1
+            else:
+                bucket["touches_against"] += 1
+
+        def _finalize(bucket: dict[str, int]) -> dict[str, Any]:
+            tf = bucket["touches_for"]
+            ta = bucket["touches_against"]
+            total = tf + ta
+            return {
+                "touches_for": tf,
+                "touches_against": ta,
+                "total": total,
+                "win_pct": round((tf / total) * 100, 1) if total else 0.0,
+            }
+
+        opening = _new_bucket()
+        ahead = _new_bucket()
+        tied = _new_bucket()
+        trailing = _new_bucket()
+        clutch = _new_bucket()
+        bounce_1 = _new_bucket()
+        bounce_2_plus = _new_bucket()
+        de_periods: dict[int, dict[str, int]] = {
+            1: _new_bucket(),
+            2: _new_bucket(),
+            3: _new_bucket(),
+            4: _new_bucket(),
+        }
+
+        bouts_touches: dict[str, list[sqlite3.Row]] = {}
+        for r in touch_rows:
+            bouts_touches.setdefault(r["bout_id"], []).append(r)
+
+        for bout_touches in bouts_touches.values():
+            bout_touches_sorted = sorted(bout_touches, key=lambda x: x["touch_order"])
+            event_str = bout_touches_sorted[0]["tournament_event"] if bout_touches_sorted else ""
+            is_pool = bool(re.search(r"\bpools?\b", event_str or "", re.IGNORECASE))
+            run_for = 0
+            run_against = 0
+            consec_against = 0
+
+            for r in bout_touches_sorted:
+                res = r["result"]
+                period = int(r["period"] or 1)
+                raw_sb = r["score_before"] or ""
+                m = SCORE_PAIR_RE.search(raw_sb) if raw_sb else None
+                if m:
+                    s_for, s_against = int(m.group(1)), int(m.group(2))
+                else:
+                    s_for, s_against = run_for, run_against
+
+                if s_for == 0 and s_against == 0:
+                    _record(opening, res)
+                if s_for > s_against:
+                    _record(ahead, res)
+                elif s_for < s_against:
+                    _record(trailing, res)
+                else:
+                    _record(tied, res)
+
+                is_clutch = (s_for >= 4 or s_against >= 4) if is_pool else (
+                    s_for >= 12 or s_against >= 12 or period >= 4
+                )
+                if is_clutch:
+                    _record(clutch, res)
+
+                if consec_against >= 1:
+                    _record(bounce_1, res)
+                if consec_against >= 2:
+                    _record(bounce_2_plus, res)
+
+                if not is_pool:
+                    p_key = 4 if period >= 4 else max(1, min(3, period))
+                    _record(de_periods[p_key], res)
+
+                if res == "touch_for":
+                    run_for = s_for + 1
+                    run_against = s_against
+                    consec_against = 0
+                else:
+                    run_for = s_for
+                    run_against = s_against + 1
+                    consec_against += 1
+
+        period_labels = {1: "P1", 2: "P2", 3: "P3", 4: "PRIO"}
+        de_period_list = []
+        has_de_touches = any(
+            (b["touches_for"] + b["touches_against"]) > 0 for b in de_periods.values()
+        )
+        if has_de_touches:
+            for p_num in (1, 2, 3, 4):
+                fin = _finalize(de_periods[p_num])
+                if p_num == 4 and fin["total"] == 0:
+                    continue
+                de_period_list.append(
+                    {
+                        "period": p_num,
+                        "label": period_labels[p_num],
+                        **fin,
+                    }
+                )
+
+        return {
+            "opening_touch": _finalize(opening),
+            "ahead": _finalize(ahead),
+            "tied": _finalize(tied),
+            "trailing": _finalize(trailing),
+            "clutch": _finalize(clutch),
+            "bounce_back_1": _finalize(bounce_1),
+            "bounce_back_2_plus": _finalize(bounce_2_plus),
+            "de_periods": de_period_list,
+        }
+
     def get_opponent_scouting_card(
         self, opponent_id: int, fencer_name: Optional[str] = None
     ) -> Optional[dict[str, Any]]:
@@ -1868,26 +2091,32 @@ class SQLiteFencingRepository:
         bouts = self.list_bouts_for_opponent(opponent_id, fencer_name=target_fencer or None)
         with self._connect() as conn:
             if target_fencer:
-                zone_touch_rows = conn.execute(
+                card_touch_rows = conn.execute(
                     """
-                    SELECT t.strip_zone, t.result
+                    SELECT t.bout_id, t.touch_order, t.period, t.score_before,
+                           t.strip_zone, t.phase, t.result, b.tournament_event
                     FROM touches t
                     JOIN bouts b ON b.id = t.bout_id
                     WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                    ORDER BY b.bout_date ASC, b.created_at ASC, t.touch_order ASC
                     """,
                     (opponent_id, target_fencer),
                 ).fetchall()
             else:
-                zone_touch_rows = conn.execute(
+                card_touch_rows = conn.execute(
                     """
-                    SELECT t.strip_zone, t.result
+                    SELECT t.bout_id, t.touch_order, t.period, t.score_before,
+                           t.strip_zone, t.phase, t.result, b.tournament_event
                     FROM touches t
                     JOIN bouts b ON b.id = t.bout_id
                     WHERE b.opponent_id = ?
+                    ORDER BY b.bout_date ASC, b.created_at ASC, t.touch_order ASC
                     """,
                     (opponent_id,),
                 ).fetchall()
-        strip_zones = self._build_strip_zone_stats(zone_touch_rows)
+        strip_zones = self._build_strip_zone_stats(card_touch_rows)
+        phase_stats = self._build_phase_stats(card_touch_rows)
+        momentum_stats = self._build_momentum_stats(card_touch_rows)
         return {
             "opponent": {
                 "id": opp["id"],
@@ -1902,5 +2131,7 @@ class SQLiteFencingRepository:
                 {"tag": r["opp_tendency"], "count": r["cnt"]} for r in tendency_rows
             ],
             "strip_zones": strip_zones,
+            "phase_stats": phase_stats,
+            "momentum_stats": momentum_stats,
             "bouts": bouts,
         }

@@ -52,6 +52,48 @@ export const BOUT_PHASES: { value: BoutPhase; label: string }[] = [
   { value: "close_quarters", label: "Close Quarters" },
 ];
 
+export type ActionType =
+  | "direct_attack"
+  | "compound_feint"
+  | "beat_attack"
+  | "parry_4_riposte"
+  | "parry_6_riposte"
+  | "circle_6_riposte"
+  | "other_parry_riposte"
+  | "attack_in_prep"
+  | "counterattack"
+  | "remise"
+  | "other";
+
+export type TargetLine =
+  | "inside_chest"
+  | "outside_chest"
+  | "low_line"
+  | "shoulder_flick"
+  | "unknown";
+
+export const ACTION_TYPE_OPTIONS: { value: ActionType; label: string }[] = [
+  { value: "direct_attack", label: "Direct Attack" },
+  { value: "compound_feint", label: "Compound / Feint" },
+  { value: "beat_attack", label: "Beat Attack" },
+  { value: "parry_4_riposte", label: "Parry 4 Riposte" },
+  { value: "parry_6_riposte", label: "Parry 6 Riposte" },
+  { value: "circle_6_riposte", label: "Circle 6 Riposte" },
+  { value: "other_parry_riposte", label: "Other Parry-Riposte" },
+  { value: "attack_in_prep", label: "Attack in Prep" },
+  { value: "counterattack", label: "Counterattack" },
+  { value: "remise", label: "Remise" },
+  { value: "other", label: "Other" },
+];
+
+export const TARGET_LINE_OPTIONS: { value: TargetLine; label: string }[] = [
+  { value: "inside_chest", label: "Inside Chest" },
+  { value: "outside_chest", label: "Outside Chest" },
+  { value: "low_line", label: "Low Line" },
+  { value: "shoulder_flick", label: "Shoulder / Flick" },
+  { value: "unknown", label: "Unknown" },
+];
+
 export const HABIT_TAG_OPTIONS: {
   value: HabitTag;
   label: string;
@@ -89,6 +131,10 @@ export function formatEnumLabel(value: string): string {
   if (zone) return zone.label;
   const phase = BOUT_PHASES.find((p) => p.value === value);
   if (phase) return phase.label;
+  const action = ACTION_TYPE_OPTIONS.find((a) => a.value === value);
+  if (action) return action.label;
+  const target = TARGET_LINE_OPTIONS.find((t) => t.value === value);
+  if (target) return target.label;
   return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
@@ -190,6 +236,8 @@ export interface TouchRecord {
   result: TouchResult;
   error_type: ErrorType;
   habit_tag: HabitTag;
+  action_type?: ActionType | null;
+  target_line?: TargetLine | null;
   opp_tendency: string | null;
   action_summary: string;
   needs_verification: boolean;
@@ -264,6 +312,8 @@ export interface DashboardMetrics {
     counts: Record<string, number>;
   }[];
   strip_zones: StripZoneStat[];
+  phase_stats?: PhaseStat[];
+  momentum_stats?: MomentumStats;
   error_type_totals: {
     tactical: number;
     execution: number;
@@ -293,6 +343,37 @@ export interface StripZoneStat {
   touches_against: number;
   total: number;
   win_pct: number;
+}
+
+export interface PhaseStat {
+  phase: BoutPhase;
+  touches_for: number;
+  touches_against: number;
+  total: number;
+  win_pct: number;
+}
+
+export interface ScoreBucketStat {
+  touches_for: number;
+  touches_against: number;
+  total: number;
+  win_pct: number;
+}
+
+export interface DePeriodStat extends ScoreBucketStat {
+  period: number;
+  label: string;
+}
+
+export interface MomentumStats {
+  opening_touch: ScoreBucketStat;
+  ahead: ScoreBucketStat;
+  tied: ScoreBucketStat;
+  trailing: ScoreBucketStat;
+  clutch: ScoreBucketStat;
+  bounce_back_1: ScoreBucketStat;
+  bounce_back_2_plus: ScoreBucketStat;
+  de_periods: DePeriodStat[];
 }
 
 export interface RematchCue {
@@ -328,6 +409,8 @@ export interface OpponentScoutingCard {
   } | null;
   top_tendencies: { tag: string; count: number }[];
   strip_zones?: StripZoneStat[];
+  phase_stats?: PhaseStat[];
+  momentum_stats?: MomentumStats;
   bouts: BoutSummary[];
 }
 

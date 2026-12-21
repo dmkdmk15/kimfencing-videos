@@ -107,9 +107,59 @@ def create_app(
             if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
                 app_repo.seed_extra_fencers(app_settings.default_fencers)
         pipeline.start()
+
+        async def _run_touch_backfill() -> int:
+            if not isinstance(app_repo, SQLiteFencingRepository):
+                return 0
+            if not hasattr(gemini_service, "backfill_touch_action_and_target"):
+                return 0
+            if not app_settings.gemini_api_key:
+                return 0
+            total_updated = 0
+            try:
+                while True:
+                    missing = app_repo.list_touches_missing_action_or_target(limit=200)
+                    if not missing:
+                        break
+                    inferred = await asyncio.to_thread(
+                        gemini_service.backfill_touch_action_and_target,
+                        missing,
+                    )
+                    if not inferred:
+                        break
+                    updated = app_repo.bulk_update_touch_action_and_target(inferred)
+                    total_updated += updated
+                    if updated == 0:
+                        break
+                if total_updated > 0:
+                    logger.info(
+                        "One-time backfill populated action_type/target_line for %d legacy touches.",
+                        total_updated,
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Background touch backfill failed: %s", exc)
+            return total_updated
+
+        backfill_task: Optional[asyncio.Task[int]] = None
+        if (
+            isinstance(app_repo, SQLiteFencingRepository)
+            and hasattr(gemini_service, "backfill_touch_action_and_target")
+            and app_settings.gemini_api_key
+            and app_repo.list_touches_missing_action_or_target(limit=1)
+        ):
+            backfill_task = asyncio.create_task(_run_touch_backfill())
+
         try:
             yield
         finally:
+            if backfill_task is not None and not backfill_task.done():
+                backfill_task.cancel()
+                try:
+                    await backfill_task
+                except asyncio.CancelledError:
+                    pass
             await pipeline.stop()
             if gcs_sync is not None:
                 gcs_sync.upload_snapshot()

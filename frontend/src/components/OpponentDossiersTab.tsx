@@ -19,6 +19,8 @@ import {
   type OpponentScoutingCard,
   type OpponentSummary,
 } from "../types";
+import { MomentumClutchStats } from "./MomentumClutchStats";
+import { PhasePerformance } from "./PhasePerformance";
 import { StripZonePerformance } from "./StripZonePerformance";
 
 interface OpponentDossiersTabProps {
@@ -476,6 +478,35 @@ export function OpponentDossiersTab({
                   card.opponent.fencer_name
                     ? `Touches scored vs. received by strip zone (${card.opponent.fencer_name} vs. ${card.opponent.name})`
                     : `Touches scored vs. received by strip zone across logged bouts vs. ${card.opponent.name}`
+                }
+                variant="embedded"
+              />
+            ) : null}
+
+            {/* Performance by Bout Phase vs. Opponent */}
+            {card.phase_stats && card.phase_stats.some((p) => p.total > 0) ? (
+              <PhasePerformance
+                phases={card.phase_stats}
+                subtitle={
+                  card.opponent.fencer_name
+                    ? `Touches scored vs. received by tactical phase (${card.opponent.fencer_name} vs. ${card.opponent.name})`
+                    : `Touches scored vs. received by tactical phase vs. ${card.opponent.name}`
+                }
+                variant="embedded"
+              />
+            ) : null}
+
+            {/* Momentum & Clutch Splits vs. Opponent */}
+            {card.momentum_stats &&
+            (card.momentum_stats.ahead.total +
+              card.momentum_stats.tied.total +
+              card.momentum_stats.trailing.total) > 0 ? (
+              <MomentumClutchStats
+                stats={card.momentum_stats}
+                subtitle={
+                  card.opponent.fencer_name
+                    ? `Score-state, bounce-back, and DE period splits (${card.opponent.fencer_name} vs. ${card.opponent.name})`
+                    : `Score-state, bounce-back, and DE period splits vs. ${card.opponent.name}`
                 }
                 variant="embedded"
               />

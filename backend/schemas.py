@@ -34,6 +34,28 @@ class BoutPhase(str, Enum):
     CLOSE_QUARTERS = "close_quarters"
 
 
+class ActionType(str, Enum):
+    DIRECT_ATTACK = "direct_attack"
+    COMPOUND_FEINT = "compound_feint"
+    BEAT_ATTACK = "beat_attack"
+    PARRY_4_RIPOSTE = "parry_4_riposte"
+    PARRY_6_RIPOSTE = "parry_6_riposte"
+    CIRCLE_6_RIPOSTE = "circle_6_riposte"
+    OTHER_PARRY_RIPOSTE = "other_parry_riposte"
+    ATTACK_IN_PREP = "attack_in_prep"
+    COUNTERATTACK = "counterattack"
+    REMISE = "remise"
+    OTHER = "other"
+
+
+class TargetLine(str, Enum):
+    INSIDE_CHEST = "inside_chest"
+    OUTSIDE_CHEST = "outside_chest"
+    LOW_LINE = "low_line"
+    SHOULDER_FLICK = "shoulder_flick"
+    UNKNOWN = "unknown"
+
+
 class TouchResult(str, Enum):
     TOUCH_FOR = "touch_for"
     TOUCH_AGAINST = "touch_against"
@@ -97,6 +119,8 @@ class TouchAnalysisItem(BaseModel):
     result: TouchResult
     error_type: ErrorType
     habit_tag: HabitTag
+    action_type: Optional[ActionType] = None
+    target_line: Optional[TargetLine] = None
     opp_tendency: Optional[str] = Field(
         default=None,
         description="Short tag of opponent behavior (e.g., withdrawn_arm_march, middle_step_in, duck_counter).",
@@ -225,6 +249,16 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                         "type": "string",
                         "enum": [h.value for h in HabitTag],
                     },
+                    "action_type": {
+                        "type": "string",
+                        "enum": [a.value for a in ActionType],
+                        "description": "Scoring fencer's primary blade action or finish.",
+                    },
+                    "target_line": {
+                        "type": "string",
+                        "enum": [t.value for t in TargetLine],
+                        "description": "Valid lamé target area where the scoring touch landed (or unknown if obscured).",
+                    },
                     "opp_tendency": {
                         "type": "string",
                         "description": "Short tag of opponent behavior (e.g., withdrawn_arm_march, middle_step_in, duck_counter).",
@@ -340,6 +374,8 @@ class TouchPatchInput(BaseModel):
     needs_verification: Optional[bool] = None
     strip_zone: Optional[StripZone] = None
     phase: Optional[BoutPhase] = None
+    action_type: Optional[ActionType] = None
+    target_line: Optional[TargetLine] = None
 
     @field_validator("strip_zone", mode="before")
     @classmethod

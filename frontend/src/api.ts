@@ -284,6 +284,8 @@ export async function patchTouch(
       | "needs_verification"
       | "strip_zone"
       | "phase"
+      | "action_type"
+      | "target_line"
     >
   >
 ): Promise<{ touch: TouchRecord; bout: BoutDetail }> {

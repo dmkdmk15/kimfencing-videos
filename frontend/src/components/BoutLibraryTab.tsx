@@ -24,15 +24,20 @@ import {
   patchTouch,
   resynthesizeBoutDossier,
 } from "../api";
+import { MomentumClutchStats, computeMomentumStats } from "./MomentumClutchStats";
+import { PhasePerformance, computePhaseStats } from "./PhasePerformance";
 import { ScoreProgressionChart } from "./ScoreProgressionChart";
 import { computeStripZoneStats, StripZonePerformance } from "./StripZonePerformance";
 import { validateCombinedScoreString } from "../scoreValidation";
 import {
+  ACTION_TYPE_OPTIONS,
   BOUT_PHASES,
   HABIT_TAG_OPTIONS,
   parseOpponentName,
   sortOpponentsByLastName,
   STRIP_ZONES,
+  TARGET_LINE_OPTIONS,
+  type ActionType,
   type BoutDetail,
   type BoutPhase,
   type BoutSummary,
@@ -41,6 +46,7 @@ import {
   type HabitTag,
   type OpponentSummary,
   type StripZone,
+  type TargetLine,
   type TouchRecord,
   type TouchResult,
 } from "../types";
@@ -837,11 +843,26 @@ export function BoutLibraryTab({
 
               {/* Performance by Strip Zone (Bout-Level) */}
               {boutDetail.touches && boutDetail.touches.length > 0 ? (
-                <StripZonePerformance
-                  zones={computeStripZoneStats(boutDetail.touches)}
-                  subtitle={`Touches scored vs. received by strip zone in this bout (${boutDetail.fencer_name}'s perspective)`}
-                  variant="embedded"
-                />
+                <>
+                  <StripZonePerformance
+                    zones={computeStripZoneStats(boutDetail.touches)}
+                    subtitle={`Touches scored vs. received by strip zone in this bout (${boutDetail.fencer_name}'s perspective)`}
+                    variant="embedded"
+                  />
+                  <PhasePerformance
+                    phases={computePhaseStats(boutDetail.touches)}
+                    subtitle={`Touches scored vs. received by tactical phase in this bout`}
+                    variant="embedded"
+                  />
+                  <MomentumClutchStats
+                    stats={computeMomentumStats(
+                      boutDetail.touches,
+                      isPoolEvent(boutDetail.tournament_event)
+                    )}
+                    subtitle="Score-state performance, bounce-back rate, and period splits in this bout"
+                    variant="embedded"
+                  />
+                </>
               ) : null}
 
               {/* Tactical vs Execution & What Worked */}
@@ -1258,6 +1279,8 @@ type TouchPatchUpdates = Partial<
     | "needs_verification"
     | "strip_zone"
     | "phase"
+    | "action_type"
+    | "target_line"
   >
 >;
 
@@ -1403,6 +1426,44 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             {BOUT_PHASES.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Blade Action"
+            value={touch.action_type ?? ""}
+            disabled={saving}
+            onChange={(e) =>
+              void onSave({
+                action_type: e.target.value ? (e.target.value as ActionType) : null,
+              })
+            }
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          >
+            <option value="">Action: —</option>
+            {ACTION_TYPE_OPTIONS.map((a) => (
+              <option key={a.value} value={a.value}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Target Line"
+            value={touch.target_line ?? ""}
+            disabled={saving}
+            onChange={(e) =>
+              void onSave({
+                target_line: e.target.value ? (e.target.value as TargetLine) : null,
+              })
+            }
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+          >
+            <option value="">Target: —</option>
+            {TARGET_LINE_OPTIONS.map((tl) => (
+              <option key={tl.value} value={tl.value}>
+                {tl.label}
               </option>
             ))}
           </select>
