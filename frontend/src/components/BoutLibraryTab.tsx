@@ -120,7 +120,23 @@ export function BoutLibraryTab({
   onOpenOpponent,
   onDataChanged,
 }: BoutLibraryTabProps) {
-  const [filterFencer, setFilterFencer] = useState<string>("all");
+  const [filterFencer, setFilterFencer] = useState<string>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("kf_fencer_library");
+      if (saved === "Natalie Kim" || saved === "Rylie Kim" || saved === "all") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "all";
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("kf_fencer_library", filterFencer);
+    } catch {
+      // ignore storage errors
+    }
+  }, [filterFencer]);
   const [filterOpponent, setFilterOpponent] = useState<string>("");
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [dateFrom, setDateFrom] = useState<string>("");

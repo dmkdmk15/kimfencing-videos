@@ -114,7 +114,23 @@ export function SubmitQueueTab({
   onOpenBout,
   onOpenOpponent,
 }: SubmitQueueTabProps) {
-  const [fencerName, setFencerName] = useState<string>(PRIMARY_FENCERS[0].value);
+  const [fencerName, setFencerName] = useState<string>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("kf_fencer_submit");
+      if (PRIMARY_FENCERS.some((f) => f.value === saved) && saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return PRIMARY_FENCERS[0].value;
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("kf_fencer_submit", fencerName);
+    } catch {
+      // ignore storage errors
+    }
+  }, [fencerName]);
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>("");
   const [tournamentName, setTournamentName] = useState<string>("");
   const [savedRecentTournaments, setSavedRecentTournaments] = useState<string[]>(() => {

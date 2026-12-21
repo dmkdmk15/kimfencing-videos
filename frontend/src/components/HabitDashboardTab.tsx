@@ -27,7 +27,23 @@ const FENCER_TOGGLE_OPTIONS = [
 ] as const;
 
 export function HabitDashboardTab(_props: HabitDashboardTabProps) {
-  const [selectedFencer, setSelectedFencer] = useState<string>(FENCER_TOGGLE_OPTIONS[0].value);
+  const [selectedFencer, setSelectedFencer] = useState<string>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("kf_fencer_dashboard");
+      if (FENCER_TOGGLE_OPTIONS.some((opt) => opt.value === saved) && saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return FENCER_TOGGLE_OPTIONS[0].value;
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("kf_fencer_dashboard", selectedFencer);
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedFencer]);
   const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "season" | "all">("7d");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);

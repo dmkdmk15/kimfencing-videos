@@ -23,18 +23,64 @@ import type { AnalysisJob, AuthUser, Fencer, OpponentSummary } from "./types";
 
 type ActiveTab = "submit" | "library" | "dashboard" | "dossiers";
 
+const VALID_TABS: readonly ActiveTab[] = ["library", "dossiers", "dashboard", "submit"];
+const ACTIVE_TAB_STORAGE_KEY = "kf_active_tab";
+
+function isActiveTab(value: string | null | undefined): value is ActiveTab {
+  return Boolean(value && (VALID_TABS as readonly string[]).includes(value));
+}
+
+function getInitialActiveTab(): ActiveTab {
+  if (typeof window !== "undefined") {
+    const hashTab = window.location.hash.replace(/^#/, "");
+    if (isActiveTab(hashTab)) return hashTab;
+    try {
+      const stored = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+      if (isActiveTab(stored)) return stored;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return "library";
+}
+
 export function App() {
   const [authState, setAuthState] = useState<"loading" | "authed" | "unauth" | "forbidden">("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [forbiddenEmail, setForbiddenEmail] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialActiveTab);
   const [fencers, setFencers] = useState<Fencer[]>([]);
   const [opponents, setOpponents] = useState<OpponentSummary[]>([]);
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
   const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(null);
   const [selectedOpponentFencer, setSelectedOpponentFencer] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
+    } catch {
+      // ignore storage errors
+    }
+    if (window.location.pathname !== "/forbidden") {
+      const nextUrl = `${window.location.pathname}${window.location.search}#${activeTab}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+        window.history.replaceState(null, "", nextUrl);
+      }
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    function handleHashChange() {
+      const hashTab = window.location.hash.replace(/^#/, "");
+      if (isActiveTab(hashTab)) {
+        setActiveTab(hashTab);
+      }
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
 
   const authErrorParam = useMemo(() => {
     const params = new URLSearchParams(window.location.search);

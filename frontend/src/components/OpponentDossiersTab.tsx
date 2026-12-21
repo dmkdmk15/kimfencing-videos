@@ -118,7 +118,23 @@ export function OpponentDossiersTab({
   onOpenBout,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [fencerFilter, setFencerFilter] = useState<string>("");
+  const [fencerFilter, setFencerFilter] = useState<string>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("kf_fencer_dossiers");
+      if (saved === "Natalie Kim" || saved === "Rylie Kim" || saved === "") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "";
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("kf_fencer_dossiers", fencerFilter);
+    } catch {
+      // ignore storage errors
+    }
+  }, [fencerFilter]);
   const [handednessFilter, setHandednessFilter] = useState<"" | "Right" | "Left">("");
   const [reports, setReports] = useState<OpponentSummary[]>([]);
   const [loadingReports, setLoadingReports] = useState(true);
