@@ -1,9 +1,9 @@
 export type StripZone =
+  | "own_warning_box"
+  | "own_half"
   | "middle"
-  | "attacking_half"
-  | "opponent_warning_box"
-  | "defending_half"
-  | "own_warning_box";
+  | "opponent_half"
+  | "opponent_warning_box";
 
 export type BoutPhase =
   | "off_the_line"
@@ -37,9 +37,9 @@ export type HabitTag =
 
 export const STRIP_ZONES: { value: StripZone; label: string; shortLabel: string }[] = [
   { value: "own_warning_box", label: "Own Warning Box", shortLabel: "Own Box" },
-  { value: "defending_half", label: "Defending Half", shortLabel: "Def Half" },
+  { value: "own_half", label: "Own Half", shortLabel: "Own Half" },
   { value: "middle", label: "Middle", shortLabel: "Middle" },
-  { value: "attacking_half", label: "Attacking Half", shortLabel: "Atk Half" },
+  { value: "opponent_half", label: "Opponent's Half", shortLabel: "Opp Half" },
   { value: "opponent_warning_box", label: "Opponent Warning Box", shortLabel: "Opp Box" },
 ];
 

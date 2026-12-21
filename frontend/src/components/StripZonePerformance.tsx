@@ -11,14 +11,21 @@ export function computeStripZoneStats(
 ): StripZoneStat[] {
   const counts: Record<StripZone, { touches_for: number; touches_against: number }> = {
     own_warning_box: { touches_for: 0, touches_against: 0 },
-    defending_half: { touches_for: 0, touches_against: 0 },
+    own_half: { touches_for: 0, touches_against: 0 },
     middle: { touches_for: 0, touches_against: 0 },
-    attacking_half: { touches_for: 0, touches_against: 0 },
+    opponent_half: { touches_for: 0, touches_against: 0 },
     opponent_warning_box: { touches_for: 0, touches_against: 0 },
   };
 
   for (const t of touches) {
-    const bucket = counts[t.strip_zone];
+    const rawZone = t.strip_zone as string;
+    const normalizedZone: StripZone =
+      rawZone === "defending_half"
+        ? "own_half"
+        : rawZone === "attacking_half"
+        ? "opponent_half"
+        : t.strip_zone;
+    const bucket = counts[normalizedZone];
     if (!bucket) continue;
     if (t.result === "touch_for") {
       bucket.touches_for += 1;

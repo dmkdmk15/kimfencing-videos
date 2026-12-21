@@ -15,6 +15,7 @@ from backend.schemas import (
     BoutAnalysisOutput,
     OpponentDossierOutput,
     StripZone,
+    normalize_strip_zone,
 )
 
 DEFAULT_FENCER_SEEDS = [
@@ -453,6 +454,10 @@ class SQLiteFencingRepository:
                     ALTER TABLE opponent_dossiers_v2 RENAME TO opponent_dossiers;
                     """
                 )
+
+            # Migrate legacy defending_half / attacking_half strip_zone values to own_half / opponent_half
+            conn.execute("UPDATE touches SET strip_zone = 'own_half' WHERE strip_zone = 'defending_half'")
+            conn.execute("UPDATE touches SET strip_zone = 'opponent_half' WHERE strip_zone = 'attacking_half'")
 
             # Strip any legacy internal recency_rank references from existing scouting reports
             dossier_rows = conn.execute(
@@ -1773,16 +1778,16 @@ class SQLiteFencingRepository:
     def _build_strip_zone_stats(touch_rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         ordered_zones = [
             StripZone.OWN_WARNING_BOX.value,
-            StripZone.DEFENDING_HALF.value,
+            StripZone.OWN_HALF.value,
             StripZone.MIDDLE.value,
-            StripZone.ATTACKING_HALF.value,
+            StripZone.OPPONENT_HALF.value,
             StripZone.OPPONENT_WARNING_BOX.value,
         ]
         zone_map: dict[str, dict[str, int]] = {
             z: {"touches_for": 0, "touches_against": 0} for z in ordered_zones
         }
         for r in touch_rows:
-            z = r["strip_zone"]
+            z = normalize_strip_zone(r["strip_zone"])
             if z not in zone_map:
                 zone_map[z] = {"touches_for": 0, "touches_against": 0}
             if r["result"] == "touch_for":

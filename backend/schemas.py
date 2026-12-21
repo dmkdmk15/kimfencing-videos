@@ -2,15 +2,27 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class StripZone(str, Enum):
-    MIDDLE = "middle"
-    ATTACKING_HALF = "attacking_half"
-    OPPONENT_WARNING_BOX = "opponent_warning_box"
-    DEFENDING_HALF = "defending_half"
     OWN_WARNING_BOX = "own_warning_box"
+    OWN_HALF = "own_half"
+    MIDDLE = "middle"
+    OPPONENT_HALF = "opponent_half"
+    OPPONENT_WARNING_BOX = "opponent_warning_box"
+
+
+LEGACY_STRIP_ZONE_MAP: dict[str, str] = {
+    "defending_half": StripZone.OWN_HALF.value,
+    "attacking_half": StripZone.OPPONENT_HALF.value,
+}
+
+
+def normalize_strip_zone(value: Any) -> Any:
+    if isinstance(value, str):
+        return LEGACY_STRIP_ZONE_MAP.get(value.strip(), value)
+    return value
 
 
 class BoutPhase(str, Enum):
@@ -91,6 +103,11 @@ class TouchAnalysisItem(BaseModel):
     )
     action_summary: str
     needs_verification: bool
+
+    @field_validator("strip_zone", mode="before")
+    @classmethod
+    def _normalize_zone(cls, v: Any) -> Any:
+        return normalize_strip_zone(v)
 
 
 class BoutAnalysisOutput(BaseModel):
@@ -190,7 +207,7 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "strip_zone": {
                         "type": "string",
                         "enum": [z.value for z in StripZone],
-                        "description": "Physical strip location relative to our fencer's side, anchored at the midpoint between the two fencers at the moment of the touch (or the warning box if the retreating fencer is inside their 2m box): own_warning_box, defending_half (our en-garde to warning line), middle (between en-garde lines), attacking_half (opponent's en-garde to warning line), opponent_warning_box.",
+                        "description": "Physical location on the 14m strip relative to our fencer's starting side, anchored at the midpoint between the two fencers at the moment of the touch (or the 2m warning box if the retreating fencer is inside it)—never infer from who scored or attacked: own_warning_box, own_half (our en-garde to warning line), middle (between en-garde lines), opponent_half (opponent's en-garde to warning line), opponent_warning_box.",
                     },
                     "phase": {
                         "type": "string",
@@ -323,6 +340,11 @@ class TouchPatchInput(BaseModel):
     needs_verification: Optional[bool] = None
     strip_zone: Optional[StripZone] = None
     phase: Optional[BoutPhase] = None
+
+    @field_validator("strip_zone", mode="before")
+    @classmethod
+    def _normalize_zone(cls, v: Any) -> Any:
+        return normalize_strip_zone(v)
 
 
 class BoutMetadataPatchInput(BaseModel):

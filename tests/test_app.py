@@ -288,7 +288,7 @@ class _FakeInteractionsApi:
                         "period": 1,
                         "timestamp": "00:18",
                         "score_before": "0-0",
-                        "strip_zone": "defending_half",
+                        "strip_zone": "own_half",
                         "phase": "defense_vs_march",
                         "result": "touch_for",
                         "error_type": "none",
@@ -365,7 +365,7 @@ class _FakeInteractionsApi:
                     },
                     {
                         "cue_title": "Finish From Full Lunge",
-                        "strip_zone": "attacking_half",
+                        "strip_zone": "opponent_half",
                         "execution_detail": "Accelerate arm-first finish before closing into infighting distance.",
                     },
                 ],
