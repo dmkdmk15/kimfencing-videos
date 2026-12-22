@@ -310,12 +310,14 @@ export async function resynthesizeBoutDossier(
 
 export async function getDashboardMetrics(
   fencer: string,
-  timeframe: "7d" | "30d" | "90d" | "season" | "all",
-  opponentHandedness: "all" | "Right" | "Left" = "all"
+  timeframe: "recent" | "7d" | "30d" | "90d" | "season" | "all",
+  opponentHandedness: "all" | "Right" | "Left" = "all",
+  tournament?: string
 ): Promise<DashboardMetrics> {
   const params = new URLSearchParams({ timeframe });
   if (fencer && fencer !== "all") params.set("fencer", fencer);
   if (opponentHandedness !== "all") params.set("opponent_handedness", opponentHandedness);
+  if (tournament && tournament !== "all") params.set("tournament", tournament);
   return apiFetch<DashboardMetrics>(`/api/dashboard?${params.toString()}`);
 }
 

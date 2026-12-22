@@ -15,8 +15,8 @@ interface HabitDashboardTabProps {
   fencers: Fencer[];
 }
 
-const TIMEFRAMES: { value: "7d" | "30d" | "90d" | "season" | "all"; label: string }[] = [
-  { value: "7d", label: "7d" },
+const TIMEFRAMES: { value: "recent" | "30d" | "90d" | "season" | "all"; label: string }[] = [
+  { value: "recent", label: "Recent" },
   { value: "30d", label: "30d" },
   { value: "90d", label: "90d" },
   { value: "season", label: "Season" },
@@ -46,7 +46,8 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
       // ignore storage errors
     }
   }, [selectedFencer]);
-  const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "season" | "all">("7d");
+  const [timeframe, setTimeframe] = useState<"recent" | "30d" | "90d" | "season" | "all">("recent");
+  const [selectedTournament, setSelectedTournament] = useState<string>("");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -54,7 +55,12 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    getDashboardMetrics(selectedFencer, timeframe, opponentHandedness)
+    getDashboardMetrics(
+      selectedFencer,
+      timeframe,
+      opponentHandedness,
+      selectedTournament || undefined
+    )
       .then((data) => {
         if (active) setMetrics(data);
       })
@@ -64,79 +70,140 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
     return () => {
       active = false;
     };
-  }, [selectedFencer, timeframe, opponentHandedness]);
+  }, [selectedFencer, timeframe, opponentHandedness, selectedTournament]);
 
   const maxHabitError = Math.max(1, ...(metrics?.habit_errors.map((h) => h.count) ?? [1]));
   const maxPositive = Math.max(1, ...(metrics?.positive_habits.map((h) => h.count) ?? [1]));
+  const availableTournaments = metrics?.available_tournaments ?? [];
 
   return (
     <div className="space-y-5">
       {/* Filter Bar */}
-      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div
-            role="radiogroup"
-            aria-label="Filter by fencer"
-            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl"
-          >
-            {FENCER_TOGGLE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={selectedFencer === opt.value}
-                onClick={() => setSelectedFencer(opt.value)}
-                className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold transition ${
-                  selectedFencer === opt.value
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
-            {(
-              [
-                { value: "all", label: "All Opp." },
-                { value: "Right", label: "vs. RH" },
-                { value: "Left", label: "vs. LH" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setOpponentHandedness(opt.value)}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold transition ${
-                  opponentHandedness === opt.value
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
-          {TIMEFRAMES.map((tf) => (
-            <button
-              key={tf.value}
-              type="button"
-              onClick={() => setTimeframe(tf.value)}
-              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition ${
-                timeframe === tf.value
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="grid grid-cols-12 lg:flex items-center gap-2">
+            <div
+              role="radiogroup"
+              aria-label="Filter by fencer"
+              className="col-span-5 grid grid-cols-2 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
             >
-              {tf.label}
-            </button>
-          ))}
+              {FENCER_TOGGLE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedFencer === opt.value}
+                  onClick={() => {
+                    setSelectedFencer(opt.value);
+                    setSelectedTournament("");
+                  }}
+                  className={`h-full px-2 sm:px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    selectedFencer === opt.value
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="col-span-7 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100">
+              {(
+                [
+                  { value: "all", label: "All" },
+                  { value: "Right", label: "vs. RH" },
+                  { value: "Left", label: "vs. LH" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setOpponentHandedness(opt.value)}
+                  className={`h-full px-1 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    opponentHandedness === opt.value
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100">
+            {TIMEFRAMES.map((tf) => {
+              const isActive = !selectedTournament && timeframe === tf.value;
+              return (
+                <button
+                  key={tf.value}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTournament("");
+                    setTimeframe(tf.value);
+                  }}
+                  className={`h-full px-1.5 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    isActive
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {tf.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        {/* Tournament Selector Row */}
+        {availableTournaments.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <label
+                htmlFor="insights-tournament-filter"
+                className="text-xs font-semibold text-slate-500 shrink-0"
+              >
+                Tournament
+              </label>
+              <select
+                id="insights-tournament-filter"
+                value={selectedTournament}
+                onChange={(e) => setSelectedTournament(e.target.value)}
+                className={`h-[42px] w-full sm:w-72 rounded-xl border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
+                  selectedTournament
+                    ? "border-sky-300 bg-sky-50/60 text-sky-900"
+                    : "border-slate-200 bg-slate-50 text-slate-700"
+                }`}
+              >
+                <option value="">
+                  {timeframe === "recent" && metrics?.resolved_tournament
+                    ? `Most Recent (${metrics.resolved_tournament})`
+                    : "All Tournaments"}
+                </option>
+                {availableTournaments.map((tName) => (
+                  <option key={tName} value={tName}>
+                    {tName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {selectedTournament ? (
+              <button
+                type="button"
+                onClick={() => setSelectedTournament("")}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 transition"
+              >
+                Clear tournament filter
+              </button>
+            ) : timeframe === "recent" && metrics?.resolved_tournament ? (
+              <span className="text-xs text-slate-500">
+                Showing most recent tournament:{" "}
+                <span className="font-semibold text-slate-800">{metrics.resolved_tournament}</span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {loading || !metrics ? (
@@ -145,7 +212,8 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
         </div>
       ) : metrics.summary.bouts_count === 0 ? (
         <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">
-          No bouts found for <span className="font-semibold text-slate-800">{metrics.fencer_name}</span> in this timeframe.
+          No bouts found for <span className="font-semibold text-slate-800">{metrics.fencer_name}</span>
+          {selectedTournament ? ` in ${selectedTournament}` : " in this filter"}.
         </div>
       ) : (
         <>

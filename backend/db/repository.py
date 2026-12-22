@@ -218,6 +218,7 @@ class FencingRepositoryProtocol(Protocol):
         fencer_name: Optional[str] = None,
         timeframe: str = "all",
         opponent_handedness: Optional[str] = None,
+        tournament: Optional[str] = None,
     ) -> dict[str, Any]: ...
     def get_opponent_dossier_row(
         self, opponent_id: int, fencer_name: Optional[str] = None
@@ -255,8 +256,6 @@ class SQLiteFencingRepository:
         had_changes = False
         try:
             conn.execute("PRAGMA foreign_keys = ON;")
-            if str(self.db_path) != ":memory:":
-                conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA busy_timeout = 5000;")
             yield conn
             had_changes = conn.total_changes > 0
@@ -271,6 +270,8 @@ class SQLiteFencingRepository:
 
     def init_db(self) -> None:
         with self._connect() as conn:
+            if str(self.db_path) != ":memory:":
+                conn.execute("PRAGMA journal_mode = WAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS user_sessions (
@@ -371,6 +372,7 @@ class SQLiteFencingRepository:
 
                 CREATE INDEX IF NOT EXISTS idx_bouts_fencer_date ON bouts(fencer_name, bout_date DESC);
                 CREATE INDEX IF NOT EXISTS idx_bouts_opponent ON bouts(opponent_id);
+                CREATE INDEX IF NOT EXISTS idx_bouts_opponent_fencer ON bouts(opponent_id, fencer_name);
 
                 CREATE TABLE IF NOT EXISTS touches (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -699,38 +701,8 @@ class SQLiteFencingRepository:
             row = conn.execute("SELECT * FROM opponents WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)
 
-    def _compute_h2h_for_opponent(
-        self, conn: sqlite3.Connection, opponent_id: int, fencer_name: Optional[str] = None
-    ) -> dict[str, Any]:
-        cleaned_fencer = (fencer_name or "").strip()
-        if cleaned_fencer and cleaned_fencer.lower() != "all":
-            bouts = conn.execute(
-                """
-                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
-                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
-                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
-                FROM bouts b
-                LEFT JOIN touches t ON t.bout_id = b.id
-                WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
-                GROUP BY b.id
-                ORDER BY b.bout_date DESC, b.created_at DESC
-                """,
-                (opponent_id, cleaned_fencer),
-            ).fetchall()
-        else:
-            bouts = conn.execute(
-                """
-                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
-                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
-                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
-                FROM bouts b
-                LEFT JOIN touches t ON t.bout_id = b.id
-                WHERE b.opponent_id = ?
-                GROUP BY b.id
-                ORDER BY b.bout_date DESC, b.created_at DESC
-                """,
-                (opponent_id,),
-            ).fetchall()
+    @staticmethod
+    def _summarize_h2h_bouts(bouts: list[sqlite3.Row]) -> dict[str, Any]:
         wins = 0
         losses = 0
         draws = 0
@@ -774,6 +746,74 @@ class SQLiteFencingRepository:
             "last_tournament": last_bout["tournament_event"] if last_bout else None,
         }
 
+    def _compute_h2h_for_opponent(
+        self, conn: sqlite3.Connection, opponent_id: int, fencer_name: Optional[str] = None
+    ) -> dict[str, Any]:
+        cleaned_fencer = (fencer_name or "").strip()
+        if cleaned_fencer and cleaned_fencer.lower() != "all":
+            bouts = conn.execute(
+                """
+                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                WHERE b.opponent_id = ? AND LOWER(b.fencer_name) = LOWER(?)
+                GROUP BY b.id
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                (opponent_id, cleaned_fencer),
+            ).fetchall()
+        else:
+            bouts = conn.execute(
+                """
+                SELECT b.id, b.final_score, b.bout_date, b.tournament_event,
+                       SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                       SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+                FROM bouts b
+                LEFT JOIN touches t ON t.bout_id = b.id
+                WHERE b.opponent_id = ?
+                GROUP BY b.id
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                (opponent_id,),
+            ).fetchall()
+        return self._summarize_h2h_bouts(bouts)
+
+    def _compute_h2h_bulk(
+        self, conn: sqlite3.Connection, opponent_ids: list[int], *, by_fencer: bool = False
+    ) -> dict[Any, dict[str, Any]]:
+        """Batch H2H computation in a single SQL query to avoid N+1 loops."""
+        if not opponent_ids:
+            return {}
+        unique_ids = sorted(set(opponent_ids))
+        placeholders = ",".join("?" for _ in unique_ids)
+        rows = conn.execute(
+            f"""
+            SELECT b.id, b.opponent_id, b.fencer_name, b.final_score, b.bout_date, b.tournament_event,
+                   SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
+                   SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against
+            FROM bouts b
+            LEFT JOIN touches t ON t.bout_id = b.id
+            WHERE b.opponent_id IN ({placeholders})
+            GROUP BY b.id
+            ORDER BY b.bout_date DESC, b.created_at DESC
+            """,
+            unique_ids,
+        ).fetchall()
+
+        grouped: dict[Any, list[sqlite3.Row]] = {}
+        for r in rows:
+            opp_id = r["opponent_id"]
+            if by_fencer:
+                f_key = (r["fencer_name"] or "").strip().lower()
+                grouped.setdefault((opp_id, f_key), []).append(r)
+                grouped.setdefault((opp_id, ""), []).append(r)
+            else:
+                grouped.setdefault(opp_id, []).append(r)
+
+        return {k: self._summarize_h2h_bouts(v) for k, v in grouped.items()}
+
     def list_opponents(self, query: str = "") -> list[dict[str, Any]]:
         cleaned = query.strip()
         with self._connect() as conn:
@@ -801,9 +841,11 @@ class SQLiteFencingRepository:
                     ORDER BY o.updated_at DESC, o.name ASC
                     """
                 ).fetchall()
+            h2h_map = self._compute_h2h_bulk(conn, [r["id"] for r in rows], by_fencer=False)
+            empty_h2h = self._summarize_h2h_bouts([])
             results: list[dict[str, Any]] = []
             for row in rows:
-                h2h = self._compute_h2h_for_opponent(conn, row["id"])
+                h2h = h2h_map.get(row["id"], empty_h2h)
                 results.append(
                     {
                         "id": row["id"],
@@ -844,10 +886,12 @@ class SQLiteFencingRepository:
                 """,
                 params,
             ).fetchall()
+            h2h_map = self._compute_h2h_bulk(conn, [r["id"] for r in rows], by_fencer=True)
+            empty_h2h = self._summarize_h2h_bouts([])
             results: list[dict[str, Any]] = []
             for row in rows:
                 f_name = (row["fencer_name"] or "").strip()
-                h2h = self._compute_h2h_for_opponent(conn, row["id"], fencer_name=f_name or None)
+                h2h = h2h_map.get((row["id"], f_name.lower()), empty_h2h)
                 results.append(
                     {
                         "id": row["id"],
@@ -1425,47 +1469,6 @@ class SQLiteFencingRepository:
             ).fetchone()
             return self._row_to_touch(row)
 
-    def list_touches_missing_action_or_target(self, limit: int = 500) -> list[dict[str, Any]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, bout_id, phase, result, habit_tag, action_type, target_line, action_summary
-                FROM touches
-                WHERE action_type IS NULL OR TRIM(action_type) = ''
-                   OR target_line IS NULL OR TRIM(target_line) = ''
-                ORDER BY id ASC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            return [dict(r) for r in rows]
-
-    def bulk_update_touch_action_and_target(self, updates: list[dict[str, Any]]) -> int:
-        if not updates:
-            return 0
-        now = utcnow_iso()
-        updated_count = 0
-        with self._connect() as conn:
-            for item in updates:
-                touch_id = item.get("id")
-                action_type = item.get("action_type")
-                target_line = item.get("target_line")
-                if not touch_id or (not action_type and not target_line):
-                    continue
-                cur = conn.execute(
-                    """
-                    UPDATE touches
-                    SET action_type = COALESCE(NULLIF(TRIM(action_type), ''), ?),
-                        target_line = COALESCE(NULLIF(TRIM(target_line), ''), ?),
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (action_type, target_line, now, int(touch_id)),
-                )
-                if cur.rowcount > 0:
-                    updated_count += 1
-        return updated_count
-
     def delete_bout(self, bout_id: str) -> bool:
         with self._connect() as conn:
             conn.execute("UPDATE analysis_jobs SET bout_id = NULL WHERE bout_id = ?", (bout_id,))
@@ -1522,28 +1525,81 @@ class SQLiteFencingRepository:
 
     # --- Habit & Trend Dashboard ---
 
+    @staticmethod
+    def _extract_tournament_name(tournament_event: Optional[str]) -> str:
+        raw = (tournament_event or "").strip()
+        if not raw:
+            return ""
+        return raw.split("·")[0].strip()
+
     def get_dashboard_metrics(
         self,
         fencer_name: Optional[str] = None,
         timeframe: str = "all",
         opponent_handedness: Optional[str] = None,
+        tournament: Optional[str] = None,
     ) -> dict[str, Any]:
-        start_date = compute_timeframe_start(timeframe)
-        clauses: list[str] = []
-        params: list[Any] = []
-        if fencer_name and fencer_name.lower() != "all":
-            clauses.append("LOWER(b.fencer_name) = LOWER(?)")
-            params.append(fencer_name.strip())
-        if start_date:
-            clauses.append("b.bout_date >= ?")
-            params.append(start_date)
-        if opponent_handedness and opponent_handedness.lower() in ("right", "left"):
-            clauses.append("LOWER(b.opponent_handedness) = LOWER(?)")
-            params.append(opponent_handedness.strip())
+        tf = (timeframe or "all").strip().lower()
+        explicit_tournament = (tournament or "").strip()
+        if explicit_tournament.lower() == "all":
+            explicit_tournament = ""
 
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        fencer_clauses: list[str] = []
+        fencer_params: list[Any] = []
+        if fencer_name and fencer_name.lower() != "all":
+            fencer_clauses.append("LOWER(b.fencer_name) = LOWER(?)")
+            fencer_params.append(fencer_name.strip())
+        fencer_where = f"WHERE {' AND '.join(fencer_clauses)}" if fencer_clauses else ""
 
         with self._connect() as conn:
+            tourn_rows = conn.execute(
+                f"""
+                SELECT b.tournament_event
+                FROM bouts b
+                {fencer_where}
+                ORDER BY b.bout_date DESC, b.created_at DESC
+                """,
+                fencer_params,
+            ).fetchall()
+
+            available_tournaments: list[str] = []
+            seen_tournaments: set[str] = set()
+            for r in tourn_rows:
+                t_name = self._extract_tournament_name(r["tournament_event"])
+                if not t_name:
+                    continue
+                key = t_name.lower()
+                if key not in seen_tournaments:
+                    seen_tournaments.add(key)
+                    available_tournaments.append(t_name)
+
+            active_tournament: Optional[str] = None
+            start_date: Optional[str] = None
+            if explicit_tournament:
+                active_tournament = explicit_tournament
+            elif tf == "recent":
+                active_tournament = available_tournaments[0] if available_tournaments else None
+            else:
+                start_date = compute_timeframe_start(tf)
+
+            clauses: list[str] = list(fencer_clauses)
+            params: list[Any] = list(fencer_params)
+            if start_date:
+                clauses.append("b.bout_date >= ?")
+                params.append(start_date)
+            if opponent_handedness and opponent_handedness.lower() in ("right", "left"):
+                clauses.append("LOWER(b.opponent_handedness) = LOWER(?)")
+                params.append(opponent_handedness.strip())
+            if active_tournament:
+                clauses.append(
+                    "(LOWER(TRIM(b.tournament_event)) = LOWER(?) OR LOWER(TRIM(b.tournament_event)) LIKE LOWER(?))"
+                )
+                params.extend([active_tournament, f"{active_tournament} ·%"])
+            elif tf == "recent" and not available_tournaments:
+                clauses.append("1 = 0")
+
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
             bout_rows = conn.execute(
                 f"""
                 SELECT b.id, b.bout_date, b.opponent_name, b.tournament_event, b.final_score
@@ -1694,6 +1750,8 @@ class SQLiteFencingRepository:
             "fencer_name": fencer_name or "All",
             "timeframe": timeframe,
             "start_date": start_date,
+            "available_tournaments": available_tournaments,
+            "resolved_tournament": active_tournament,
             "summary": {
                 "bouts_count": total_bouts,
                 "total_touches": total_touches,

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -107,59 +108,9 @@ def create_app(
             if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
                 app_repo.seed_extra_fencers(app_settings.default_fencers)
         pipeline.start()
-
-        async def _run_touch_backfill() -> int:
-            if not isinstance(app_repo, SQLiteFencingRepository):
-                return 0
-            if not hasattr(gemini_service, "backfill_touch_action_and_target"):
-                return 0
-            if not app_settings.gemini_api_key:
-                return 0
-            total_updated = 0
-            try:
-                while True:
-                    missing = app_repo.list_touches_missing_action_or_target(limit=200)
-                    if not missing:
-                        break
-                    inferred = await asyncio.to_thread(
-                        gemini_service.backfill_touch_action_and_target,
-                        missing,
-                    )
-                    if not inferred:
-                        break
-                    updated = app_repo.bulk_update_touch_action_and_target(inferred)
-                    total_updated += updated
-                    if updated == 0:
-                        break
-                if total_updated > 0:
-                    logger.info(
-                        "One-time backfill populated action_type/target_line for %d legacy touches.",
-                        total_updated,
-                    )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning("Background touch backfill failed: %s", exc)
-            return total_updated
-
-        backfill_task: Optional[asyncio.Task[int]] = None
-        if (
-            isinstance(app_repo, SQLiteFencingRepository)
-            and hasattr(gemini_service, "backfill_touch_action_and_target")
-            and app_settings.gemini_api_key
-            and app_repo.list_touches_missing_action_or_target(limit=1)
-        ):
-            backfill_task = asyncio.create_task(_run_touch_backfill())
-
         try:
             yield
         finally:
-            if backfill_task is not None and not backfill_task.done():
-                backfill_task.cancel()
-                try:
-                    await backfill_task
-                except asyncio.CancelledError:
-                    pass
             await pipeline.stop()
             if gcs_sync is not None:
                 gcs_sync.upload_snapshot()
@@ -169,6 +120,7 @@ def create_app(
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.state.settings = app_settings
     app.state.repo = app_repo
     app.state.gcs_sync = gcs_sync
@@ -862,8 +814,9 @@ def create_app(
     @app.get("/api/dashboard")
     async def get_dashboard(
         fencer: Optional[str] = Query(default=None),
-        timeframe: str = Query(default="all", pattern="^(7d|30d|90d|season|all)$"),
+        timeframe: str = Query(default="all", pattern="^(recent|7d|30d|90d|season|all)$"),
         opponent_handedness: Optional[str] = Query(default=None),
+        tournament: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
@@ -871,6 +824,7 @@ def create_app(
             fencer_name=fencer,
             timeframe=timeframe,
             opponent_handedness=opponent_handedness,
+            tournament=tournament,
         )
         return metrics
 
@@ -984,17 +938,28 @@ def create_app(
 
     # --- Static Frontend Serving ---
 
+    class ImmutableAssetStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope: Any) -> Any:
+            resp = await super().get_response(path, scope)
+            if resp.status_code == 200:
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return resp
+
     static_dir = _resolve_static_dir()
     assets_dir = static_dir / "assets"
     if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+        app.mount("/assets", ImmutableAssetStaticFiles(directory=str(assets_dir)), name="assets")
 
     def _serve_index(status_code: int = 200) -> HTMLResponse:
         resolved = _resolve_static_dir()
         index_path = resolved / "index.html"
         if not index_path.is_file():
             return HTMLResponse("<h1>Frontend build missing</h1>", status_code=status_code)
-        return HTMLResponse(index_path.read_text(encoding="utf-8"), status_code=status_code)
+        return HTMLResponse(
+            index_path.read_text(encoding="utf-8"),
+            status_code=status_code,
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.get("/forbidden", include_in_schema=False)
     async def forbidden_page() -> HTMLResponse:

@@ -308,8 +308,10 @@ export interface BoutDetail extends BoutSummary {
 
 export interface DashboardMetrics {
   fencer_name: string;
-  timeframe: "7d" | "30d" | "90d" | "season" | "all";
+  timeframe: "recent" | "7d" | "30d" | "90d" | "season" | "all";
   start_date: string | null;
+  available_tournaments?: string[];
+  resolved_tournament?: string | null;
   summary: {
     bouts_count: number;
     total_touches: number;

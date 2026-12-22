@@ -1370,15 +1370,15 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
           : "border-rose-200 bg-rose-50/20"
       }`}
     >
-      {/* Row 1: Period, Timestamp, Score Before, Strip Zone, Phase, Opponent Tendency & Verification */}
+      {/* Row 1: Period, Timestamp, Score Before, Strip Zone, Phase, Action, Target, Opponent Tendency & Verification */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 min-w-0 flex-1">
           <select
             aria-label="Period"
             value={touch.period >= 4 ? 4 : touch.period}
             disabled={saving}
             onChange={(e) => void onSave({ period: Number(e.target.value) })}
-            className="h-7 rounded-md bg-slate-900 text-white font-mono text-xs font-bold px-2 border border-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 shrink-0 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold px-1.5 border border-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
           >
             <option value={1}>P1</option>
             <option value={2}>P2</option>
@@ -1399,11 +1399,11 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                 e.currentTarget.blur();
               }
             }}
-            className="h-7 w-[68px] rounded-md border border-slate-300 bg-white px-2 font-mono text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 w-[54px] shrink-0 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600"
           />
 
-          <div className="inline-flex items-center rounded-md border border-slate-300 bg-white overflow-hidden h-7">
-            <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border-r border-slate-200 h-full flex items-center">
+          <div className="inline-flex shrink-0 items-center rounded-md border border-slate-300 bg-white overflow-hidden h-7">
+            <span className="px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border-r border-slate-200 h-full flex items-center">
               Before
             </span>
             <input
@@ -1419,7 +1419,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                   e.currentTarget.blur();
                 }
               }}
-              className="h-full w-[58px] px-1.5 font-mono text-xs text-slate-700 focus:outline-none"
+              className="h-full w-[44px] px-1 font-mono text-[11px] text-slate-700 focus:outline-none"
             />
           </div>
 
@@ -1428,7 +1428,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             value={touch.strip_zone}
             disabled={saving}
             onChange={(e) => void onSave({ strip_zone: e.target.value as StripZone })}
-            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 max-w-[140px] rounded-md border border-slate-300 bg-white px-1.5 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
           >
             {STRIP_ZONES.map((z) => (
               <option key={z.value} value={z.value}>
@@ -1442,7 +1442,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             value={touch.phase}
             disabled={saving}
             onChange={(e) => void onSave({ phase: e.target.value as BoutPhase })}
-            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 max-w-[140px] rounded-md border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
           >
             {BOUT_PHASES.map((p) => (
               <option key={p.value} value={p.value}>
@@ -1460,7 +1460,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                 action_type: e.target.value ? (e.target.value as ActionType) : null,
               })
             }
-            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 max-w-[136px] rounded-md border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
           >
             <option value="">Action: —</option>
             {ACTION_TYPE_OPTIONS.map((a) => (
@@ -1479,7 +1479,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                 target_line: e.target.value ? (e.target.value as TargetLine) : null,
               })
             }
-            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            className="h-7 max-w-[114px] rounded-md border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-600"
           >
             <option value="">Target: —</option>
             {TARGET_LINE_OPTIONS.map((tl) => (
@@ -1489,8 +1489,8 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             ))}
           </select>
 
-          <div className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50/70 overflow-hidden h-7">
-            <span className="px-1.5 text-[10px] font-mono font-semibold text-sky-700 border-r border-sky-200 h-full flex items-center">
+          <div className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50/70 overflow-hidden h-7 min-w-[110px] flex-1 max-w-[200px]">
+            <span className="px-1.5 text-[10px] font-mono font-semibold text-sky-700 border-r border-sky-200 h-full flex items-center shrink-0">
               opp:
             </span>
             <input
@@ -1506,7 +1506,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
                   e.currentTarget.blur();
                 }
               }}
-              className="h-full w-[124px] bg-transparent px-1.5 font-mono text-[11px] text-sky-900 placeholder:text-sky-400 focus:outline-none"
+              className="h-full w-full min-w-0 bg-transparent px-1.5 font-mono text-[11px] text-sky-900 placeholder:text-sky-400 focus:outline-none"
             />
           </div>
         </div>

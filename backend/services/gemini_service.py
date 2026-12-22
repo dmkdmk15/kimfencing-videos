@@ -228,14 +228,20 @@ class GeminiFencingService:
             f"fencers walking back and lining up at the two en-garde start lines is a STRONG signal a point was awarded "
             f"(aside from the opening en-garde of a period), and "
             f"(5) the provided final/period scores and score progression. "
-            f"BACKWARD ANCHORING (DO NOT LOG EARLIER OFF-TARGET OR SIMULTANEOUS HALTS): "
-            f"For every scoring point, locate the point-awarding boundary FIRST (fencers walking back to the two center "
-            f"en-garde lines or shaking hands on the final touch, referee raising an arm to award the touch, scoreboard "
-            f"increment, or narrated score). Then trace backward ONLY to the single immediate fencing phrase right before "
-            f"that halt (typically 2-6 seconds before the reset/award). Discard any earlier halts in the same point "
-            f"sequence where fencers restarted in place on the strip (off-target or simultaneous)—NEVER use an earlier "
-            f"off-target halt's timestamp, strip_zone, phase, habit_tag, or action_type. Set timestamp to the exact "
-            f"moment that final valid scoring touch lands, and classify all fields strictly from that final phrase. "
+            f"BACKWARD ANCHORING & SCOREBOARD PRIORITY (HANDLE REPLAYS, ADJUSTMENTS, AND OFF-TARGETS): "
+            f"1) VISIBLE SCOREBOARD TAKES HIGHEST PRIORITY: Whenever the scoring machine's scoreboard is visible, "
+            f"the settled scoreboard score (after any video replay review, annulment, or referee score adjustment, "
+            f"once fencing resumes) is the #1 authoritative ground truth for whether a point was awarded and to whom. "
+            f"If an initial call is annulled or overturned on video replay (scoreboard reverts or flips to the other fencer), "
+            f"NEVER log the annulled/overturned point—log ONLY the final official touch reflected on the settled scoreboard "
+            f"(tracing back to the actual fencing phrase before the replay review, not the wait during review). "
+            f"2) FALLBACK BOUNDARIES (when scoreboard is not visible): Locate the point-awarding boundary via the referee's "
+            f"final arm raise, narrated score, or fencers walking back to the two center en-garde lines (or shaking hands on the final touch). "
+            f"3) TRACE BACKWARD ONLY TO THE FINAL SCORING PHRASE: From that point boundary, trace backward ONLY to the single "
+            f"immediate fencing phrase that produced the point. Discard any earlier halts in the same point sequence where "
+            f"fencers restarted in place on the strip (off-target or simultaneous)—NEVER use an earlier off-target halt's "
+            f"timestamp, strip_zone, phase, habit_tag, or action_type. Set timestamp to the exact moment that final valid "
+            f"scoring touch lands, and classify all fields strictly from that final phrase. "
             f"{fencer_id_rule}"
             f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, habit_tag, action_type, and target_line. "
@@ -606,91 +612,3 @@ class GeminiFencingService:
         if not output_text:
             raise RuntimeError("Gemini returned an empty response for bout report update.")
         return json.loads(output_text)
-
-    def backfill_touch_action_and_target(
-        self,
-        touches: list[dict[str, Any]],
-        batch_size: int = 40,
-    ) -> list[dict[str, Any]]:
-        """Infer action_type and target_line for legacy touches from existing text metadata."""
-        if not touches:
-            return []
-        from backend.schemas import ActionType, TargetLine
-
-        client = self._get_client()
-        valid_actions = {a.value for a in ActionType}
-        valid_targets = {t.value for t in TargetLine}
-        backfill_schema: dict[str, Any] = {
-            "type": "OBJECT",
-            "properties": {
-                "items": {
-                    "type": "ARRAY",
-                    "items": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "id": {"type": "INTEGER"},
-                            "action_type": {"type": "STRING", "enum": [a.value for a in ActionType]},
-                            "target_line": {"type": "STRING", "enum": [t.value for t in TargetLine]},
-                        },
-                        "required": ["id", "action_type", "target_line"],
-                    },
-                }
-            },
-            "required": ["items"],
-        }
-        system_prompt = (
-            "You are a foil fencing analyst backfilling structured tags from existing touch descriptions. "
-            "For each touch, classify:\n"
-            "1) action_type: the scoring fencer's primary blade action/finish using ONLY the allowed enum values "
-            "(direct_attack, compound_feint, beat_attack, parry_4_riposte, parry_6_riposte, circle_6_riposte, "
-            "other_parry_riposte, attack_in_prep, counterattack, remise, other). Infer from action_summary, "
-            "habit_tag, and phase; use 'other' only if genuinely ambiguous.\n"
-            "2) target_line: ONLY choose inside_chest, outside_chest, low_line, or shoulder_flick if action_summary "
-            "explicitly mentions or clearly implies where the touch landed; otherwise ALWAYS use 'unknown' (do not guess)."
-        )
-
-        results: list[dict[str, Any]] = []
-        for i in range(0, len(touches), batch_size):
-            batch = [
-                {
-                    "id": t["id"],
-                    "phase": t.get("phase"),
-                    "result": t.get("result"),
-                    "habit_tag": t.get("habit_tag"),
-                    "action_summary": t.get("action_summary"),
-                }
-                for t in touches[i : i + batch_size]
-            ]
-
-            def _run_batch() -> dict[str, Any]:
-                interaction = client.interactions.create(
-                    model=self.settings.gemini_model,
-                    system_instruction=system_prompt,
-                    input=json.dumps({"touches": batch}, indent=2),
-                    response_format={
-                        "type": "text",
-                        "mime_type": "application/json",
-                        "schema": backfill_schema,
-                    },
-                    generation_config={"max_output_tokens": 8192},
-                )
-                output_text = getattr(interaction, "output_text", None)
-                if not output_text:
-                    raise RuntimeError("Gemini returned empty response for touch backfill.")
-                return json.loads(output_text)
-
-            parsed = _call_with_transient_retry(_run_batch, label="touch backfill")
-            for item in parsed.get("items", []):
-                tid = item.get("id")
-                act = item.get("action_type")
-                tgt = item.get("target_line")
-                if tid is None:
-                    continue
-                results.append(
-                    {
-                        "id": int(tid),
-                        "action_type": act if act in valid_actions else ActionType.OTHER.value,
-                        "target_line": tgt if tgt in valid_targets else TargetLine.UNKNOWN.value,
-                    }
-                )
-        return results

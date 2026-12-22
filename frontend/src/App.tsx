@@ -147,14 +147,25 @@ export function App() {
     [jobs]
   );
 
+  const completedJobsCount = useMemo(
+    () => jobs.filter((j) => j.status === "complete").length,
+    [jobs]
+  );
+
   // Auto-poll live queue every 3s while background jobs are running
   useEffect(() => {
     if (authState !== "authed" || activeJobsCount === 0) return;
     const timer = window.setInterval(() => {
-      void refreshJobs().then(() => refreshOpponents());
+      void refreshJobs();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [authState, activeJobsCount, refreshJobs, refreshOpponents]);
+  }, [authState, activeJobsCount, refreshJobs]);
+
+  // Refresh opponents list only when a background job completes
+  useEffect(() => {
+    if (authState !== "authed" || completedJobsCount === 0) return;
+    void refreshOpponents();
+  }, [authState, completedJobsCount, refreshOpponents]);
 
   async function handleLogout() {
     await logout();
