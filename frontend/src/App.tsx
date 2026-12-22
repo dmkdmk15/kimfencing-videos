@@ -261,7 +261,7 @@ export function App() {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
-        {activeTab === "submit" ? (
+        <div className={activeTab === "submit" ? "" : "hidden"}>
           <SubmitQueueTab
             fencers={fencers}
             opponents={opponents}
@@ -275,7 +275,7 @@ export function App() {
             onOpenBout={handleOpenBout}
             onOpenOpponent={handleOpenOpponent}
           />
-        ) : null}
+        </div>
 
         {activeTab === "library" ? (
           <BoutLibraryTab

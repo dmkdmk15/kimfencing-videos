@@ -691,7 +691,8 @@ export function BoutLibraryTab({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                        {boutDetail.tournament_event} · <span className="font-mono">{boutDetail.bout_date}</span>
+                        {boutDetail.tournament_event} ·{" "}
+                        <span className="font-mono whitespace-nowrap">{boutDetail.bout_date}</span>
                       </p>
                       <button
                         type="button"
@@ -727,7 +728,7 @@ export function BoutLibraryTab({
                           : `LOSS (${touchScore})`
                         : "";
                     return (
-                      <div className="flex flex-col items-end gap-1 shrink-0">
+                      <div className="flex flex-col items-start sm:items-end gap-1 shrink-0">
                         <div className="flex items-center flex-nowrap gap-2">
                           {showSeparateScore ? (
                             <span className="font-mono text-lg font-bold bg-slate-100 text-slate-900 px-3 py-1 rounded-xl whitespace-nowrap">
