@@ -1958,6 +1958,8 @@ class SQLiteFencingRepository:
             bout_touches_sorted = sorted(bout_touches, key=lambda x: x["touch_order"])
             event_str = bout_touches_sorted[0]["tournament_event"] if bout_touches_sorted else ""
             is_pool = bool(re.search(r"\bpools?\b", event_str or "", re.IGNORECASE))
+            if is_pool:
+                continue
             run_for = 0
             run_against = 0
             consec_against = 0
@@ -1981,10 +1983,7 @@ class SQLiteFencingRepository:
                 else:
                     _record(tied, res)
 
-                is_clutch = (s_for >= 4 or s_against >= 4) if is_pool else (
-                    s_for >= 12 or s_against >= 12 or period >= 4
-                )
-                if is_clutch:
+                if s_for >= 12 or s_against >= 12 or period >= 4:
                     _record(clutch, res)
 
                 if consec_against >= 1:
@@ -1992,9 +1991,8 @@ class SQLiteFencingRepository:
                 if consec_against >= 2:
                     _record(bounce_2_plus, res)
 
-                if not is_pool:
-                    p_key = 4 if period >= 4 else max(1, min(3, period))
-                    _record(de_periods[p_key], res)
+                p_key = 4 if period >= 4 else max(1, min(3, period))
+                _record(de_periods[p_key], res)
 
                 if res == "touch_for":
                     run_for = s_for + 1

@@ -21,7 +21,9 @@ export function computeMomentumStats(
   touches: Pick<TouchRecord, "touch_order" | "period" | "score_before" | "result">[],
   isPoolBout: boolean
 ): MomentumStats {
-  const ordered = [...touches].sort((a, b) => a.touch_order - b.touch_order);
+  const ordered = isPoolBout
+    ? []
+    : [...touches].sort((a, b) => a.touch_order - b.touch_order);
   const b = {
     opening: [0, 0],
     ahead: [0, 0],
@@ -157,7 +159,7 @@ interface MomentumClutchStatsProps {
 export function MomentumClutchStats({
   stats,
   title = "Momentum & Clutch Splits",
-  subtitle = "Bounce-back composure, score-state performance, and DE period splits",
+  subtitle = "DE bouts only — bounce-back composure, score-state performance, and period splits",
   variant = "card",
 }: MomentumClutchStatsProps) {
   const containerClass =
@@ -186,7 +188,7 @@ export function MomentumClutchStats({
           <StatTile label="Ahead" stat={stats.ahead} />
           <StatTile label="Tied" stat={stats.tied} />
           <StatTile label="Trailing" stat={stats.trailing} />
-          <StatTile label="Clutch" hint="4+ Pool · 12+ DE · PRIO" stat={stats.clutch} />
+          <StatTile label="Clutch" hint="12+ DE · PRIO" stat={stats.clutch} />
         </div>
       </div>
 

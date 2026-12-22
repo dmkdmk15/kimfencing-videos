@@ -496,7 +496,7 @@ export function OpponentDossiersTab({
               />
             ) : null}
 
-            {/* Momentum & Clutch Splits vs. Opponent */}
+            {/* Momentum & Clutch Splits vs. Opponent (DE bouts only) */}
             {card.momentum_stats &&
             (card.momentum_stats.ahead.total +
               card.momentum_stats.tied.total +
@@ -505,8 +505,8 @@ export function OpponentDossiersTab({
                 stats={card.momentum_stats}
                 subtitle={
                   card.opponent.fencer_name
-                    ? `Score-state, bounce-back, and DE period splits (${card.opponent.fencer_name} vs. ${card.opponent.name})`
-                    : `Score-state, bounce-back, and DE period splits vs. ${card.opponent.name}`
+                    ? `DE bouts only — score-state, bounce-back, and period splits (${card.opponent.fencer_name} vs. ${card.opponent.name})`
+                    : `DE bouts only — score-state, bounce-back, and period splits vs. ${card.opponent.name}`
                 }
                 variant="embedded"
               />

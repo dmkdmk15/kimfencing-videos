@@ -301,8 +301,11 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
             <PhasePerformance phases={metrics.phase_stats} />
           ) : null}
 
-          {/* 2c. Momentum & Clutch Splits */}
-          {metrics.momentum_stats ? (
+          {/* 2c. Momentum & Clutch Splits (DE bouts only) */}
+          {metrics.momentum_stats &&
+          (metrics.momentum_stats.ahead.total +
+            metrics.momentum_stats.tied.total +
+            metrics.momentum_stats.trailing.total) > 0 ? (
             <MomentumClutchStats stats={metrics.momentum_stats} />
           ) : null}
         </>
