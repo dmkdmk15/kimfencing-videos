@@ -7,12 +7,31 @@ interface ScoreProgressionChartProps {
   touches: TouchRecord[];
 }
 
+interface ScoreGap {
+  fromStep: number;
+  toStep: number;
+  fromFor: number;
+  fromAgainst: number;
+  toFor: number;
+  toAgainst: number;
+}
+
 interface ScorePoint {
-  index: number; // 1-based touch index
+  index: number; // 1-based bout touch number (accounting for any unfilmed gaps)
   forScore: number;
   againstScore: number;
   touch: TouchRecord;
   isPeriodStart: boolean;
+  gap: ScoreGap | null;
+}
+
+const SCORE_PAIR_RE = /(\d+)\s*[-–:]\s*(\d+)/;
+
+function parseScoreBefore(raw?: string | null): [number, number] | null {
+  if (!raw) return null;
+  const match = SCORE_PAIR_RE.exec(raw);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2])];
 }
 
 export function ScoreProgressionChart({
@@ -22,17 +41,58 @@ export function ScoreProgressionChart({
 }: ScoreProgressionChartProps) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
-  const { points, maxScore, bestForRun, bestAgainstRun } = useMemo(() => {
+  const { points, maxScore, bestForRun, bestAgainstRun, missedTouches } = useMemo(() => {
     let f = 0;
     let a = 0;
+    let step = 0;
     let curForRun = 0;
     let curAgainstRun = 0;
     let maxForRun = 0;
     let maxAgainstRun = 0;
+    let missed = 0;
     let prevPeriod: number | null = null;
 
-    const list: ScorePoint[] = touches.map((touch, i) => {
+    const list: ScorePoint[] = touches.map((touch) => {
+      let gap: ScoreGap | null = null;
+      const parsedBefore = parseScoreBefore(touch.score_before);
+      if (
+        parsedBefore &&
+        parsedBefore[0] >= f &&
+        parsedBefore[1] >= a &&
+        (parsedBefore[0] > f || parsedBefore[1] > a)
+      ) {
+        const gapFor = parsedBefore[0] - f;
+        const gapAgainst = parsedBefore[1] - a;
+        const gapCount = gapFor + gapAgainst;
+        gap = {
+          fromStep: step,
+          toStep: step + gapCount,
+          fromFor: f,
+          fromAgainst: a,
+          toFor: parsedBefore[0],
+          toAgainst: parsedBefore[1],
+        };
+        missed += gapCount;
+        step += gapCount;
+        f = parsedBefore[0];
+        a = parsedBefore[1];
+
+        if (gapFor > 0 && gapAgainst === 0) {
+          curForRun += gapFor;
+          curAgainstRun = 0;
+          if (curForRun > maxForRun) maxForRun = curForRun;
+        } else if (gapAgainst > 0 && gapFor === 0) {
+          curAgainstRun += gapAgainst;
+          curForRun = 0;
+          if (curAgainstRun > maxAgainstRun) maxAgainstRun = curAgainstRun;
+        } else {
+          curForRun = 0;
+          curAgainstRun = 0;
+        }
+      }
+
       const isFor = touch.result === "touch_for";
+      step += 1;
       if (isFor) {
         f += 1;
         curForRun += 1;
@@ -47,11 +107,12 @@ export function ScoreProgressionChart({
       const isPeriodStart = prevPeriod !== null && touch.period !== prevPeriod;
       prevPeriod = touch.period;
       return {
-        index: i + 1,
+        index: step,
         forScore: f,
         againstScore: a,
         touch,
         isPeriodStart,
+        gap,
       };
     });
 
@@ -61,6 +122,7 @@ export function ScoreProgressionChart({
       maxScore: highest,
       bestForRun: maxForRun,
       bestAgainstRun: maxAgainstRun,
+      missedTouches: missed,
     };
   }, [touches]);
 
@@ -78,25 +140,47 @@ export function ScoreProgressionChart({
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const totalSteps = points.length;
+  const totalSteps = points[points.length - 1].index;
   const xFor = (step: number) => padLeft + (step / totalSteps) * plotW;
   const yFor = (score: number) => padTop + plotH - (score / maxScore) * plotH;
 
-  // Build stepped SVG path from (0, 0) through all touches
-  const buildStepPath = (selector: (pt: ScorePoint) => number): string => {
-    let d = `M ${xFor(0).toFixed(1)} ${yFor(0).toFixed(1)}`;
+  // Build stepped SVG paths (solid for logged touches, dashed across any unfilmed score_before gaps)
+  const buildStepPaths = (
+    selector: (pt: ScorePoint) => number,
+    gapFromSelector: (gap: ScoreGap) => number,
+    gapToSelector: (gap: ScoreGap) => number
+  ): { solid: string; dashed: string } => {
+    let solid = `M ${xFor(0).toFixed(1)} ${yFor(0).toFixed(1)}`;
+    let dashed = "";
     let prevY = yFor(0);
     for (const pt of points) {
+      if (pt.gap) {
+        const gx0 = xFor(pt.gap.fromStep);
+        const gx1 = xFor(pt.gap.toStep);
+        const gy0 = yFor(gapFromSelector(pt.gap));
+        const gy1 = yFor(gapToSelector(pt.gap));
+        dashed += ` M ${gx0.toFixed(1)} ${gy0.toFixed(1)} L ${gx1.toFixed(1)} ${gy0.toFixed(1)} L ${gx1.toFixed(1)} ${gy1.toFixed(1)}`;
+        solid += ` M ${gx1.toFixed(1)} ${gy1.toFixed(1)}`;
+        prevY = gy1;
+      }
       const x = xFor(pt.index);
       const y = yFor(selector(pt));
-      d += ` L ${x.toFixed(1)} ${prevY.toFixed(1)} L ${x.toFixed(1)} ${y.toFixed(1)}`;
+      solid += ` L ${x.toFixed(1)} ${prevY.toFixed(1)} L ${x.toFixed(1)} ${y.toFixed(1)}`;
       prevY = y;
     }
-    return d;
+    return { solid, dashed };
   };
 
-  const forPath = buildStepPath((pt) => pt.forScore);
-  const againstPath = buildStepPath((pt) => pt.againstScore);
+  const forPaths = buildStepPaths(
+    (pt) => pt.forScore,
+    (g) => g.fromFor,
+    (g) => g.toFor
+  );
+  const againstPaths = buildStepPaths(
+    (pt) => pt.againstScore,
+    (g) => g.fromAgainst,
+    (g) => g.toAgainst
+  );
 
   // Clean horizontal Y-axis ticks
   const yTicks: number[] = [];
@@ -124,6 +208,9 @@ export function ScoreProgressionChart({
           </h3>
           <span className="font-mono text-[11px] text-slate-400">
             0-0 → {points[points.length - 1].forScore}-{points[points.length - 1].againstScore}
+            {missedTouches > 0
+              ? ` · ${missedTouches} unfilmed`
+              : ""}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
@@ -236,23 +323,45 @@ export function ScoreProgressionChart({
 
           {/* Opponent stepped line (rose) */}
           <path
-            d={againstPath}
+            d={againstPaths.solid}
             fill="none"
             stroke="#e11d48"
             strokeWidth="2.5"
             strokeLinejoin="round"
             strokeLinecap="round"
           />
+          {againstPaths.dashed ? (
+            <path
+              d={againstPaths.dashed}
+              fill="none"
+              stroke="#e11d48"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+              opacity={0.6}
+            />
+          ) : null}
 
           {/* Our fencer stepped line (emerald) */}
           <path
-            d={forPath}
+            d={forPaths.solid}
             fill="none"
             stroke="#059669"
             strokeWidth="2.5"
             strokeLinejoin="round"
             strokeLinecap="round"
           />
+          {forPaths.dashed ? (
+            <path
+              d={forPaths.dashed}
+              fill="none"
+              stroke="#059669"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+              opacity={0.6}
+            />
+          ) : null}
 
           {/* Interactive touch dots + generous hit zones */}
           {points.map((pt, idx) => {

@@ -362,13 +362,13 @@ export async function getOpponentScoutingCard(
 export async function resynthesizeOpponentDossier(
   opponentId: number,
   fencer?: string
-): Promise<OpponentScoutingCard> {
+): Promise<OpponentScoutingCard | null> {
   const qs = fencer && fencer !== "all" ? `?fencer=${encodeURIComponent(fencer)}` : "";
-  const data = await apiFetch<{ scouting_card: OpponentScoutingCard }>(
+  const data = await apiFetch<{ scouting_card: OpponentScoutingCard | null; deleted?: boolean }>(
     `/api/opponents/${opponentId}/resynthesize${qs}`,
     { method: "POST" }
   );
-  return data.scouting_card;
+  return data.scouting_card ?? null;
 }
 
 export async function deleteOpponentDossier(

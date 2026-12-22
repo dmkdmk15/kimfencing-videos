@@ -888,18 +888,27 @@ def create_app(
         opponent_id: int,
         fencer: Optional[str] = Query(default=None),
         _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
         current_pipeline: TwoStagePipeline = Depends(get_pipeline),
     ) -> dict[str, Any]:
+        cleaned_fencer = (fencer or "").strip() or None
+        existing_card = current_repo.get_opponent_scouting_card(opponent_id, fencer_name=cleaned_fencer)
+        if not existing_card:
+            raise HTTPException(status_code=404, detail="Opponent not found.")
+        if not existing_card.get("bouts"):
+            current_repo.delete_opponent_dossier(opponent_id, fencer_name=cleaned_fencer)
+            return {"scouting_card": None, "deleted": True}
         try:
             card = await current_pipeline.resynthesize_opponent_dossier(
                 opponent_id=opponent_id,
-                fencer_name=fencer,
+                fencer_name=cleaned_fencer,
+                ignore_existing_dossier=True,
             )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Failed to re-synthesize opponent dossier: {exc}") from exc
-        return {"scouting_card": card}
+        return {"scouting_card": card, "deleted": False}
 
     @app.delete("/api/opponents/{opponent_id}/dossier")
     async def delete_opponent_dossier(

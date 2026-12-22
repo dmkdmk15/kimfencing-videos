@@ -5,6 +5,7 @@ import {
   Copy,
   Loader2,
   Mail,
+  RefreshCw,
   Search,
   Target,
 } from "lucide-react";
@@ -12,6 +13,7 @@ import {
   emailScoutingReport,
   getOpponentScoutingCard,
   listScoutingReports,
+  resynthesizeOpponentDossier,
 } from "../api";
 import {
   formatEnumLabel,
@@ -244,6 +246,7 @@ export function OpponentDossiersTab({
   }
 
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [refreshingCard, setRefreshingCard] = useState(false);
   const [emailStatus, setEmailStatus] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
 
@@ -263,6 +266,31 @@ export function OpponentDossiersTab({
     }
   }
 
+  async function handleRefreshScoutingReport() {
+    if (!card) return;
+    setRefreshingCard(true);
+    setEmailStatus(null);
+    setEmailError(null);
+    try {
+      const fencerName = card.opponent.fencer_name || selectedOpponentFencer || undefined;
+      const updated = await resynthesizeOpponentDossier(card.opponent.id, fencerName);
+      const latestReports = await listScoutingReports(fencerFilter || undefined);
+      setReports(latestReports);
+      void onRefreshOpponents();
+      if (!updated) {
+        onSelectOpponent(null, null);
+        return;
+      }
+      setCard(updated);
+      setEmailStatus("Scouting report refreshed from current bouts in library.");
+      window.setTimeout(() => setEmailStatus(null), 5000);
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : "Could not refresh scouting report.");
+    } finally {
+      setRefreshingCard(false);
+    }
+  }
+
   if (selectedOpponentId) {
     return (
       <div className="space-y-4">
@@ -279,7 +307,19 @@ export function OpponentDossiersTab({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={sendingEmail}
+                disabled={refreshingCard || sendingEmail}
+                onClick={() => void handleRefreshScoutingReport()}
+                title="Rebuild this scouting report strictly from existing bouts in your library"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-slate-600 ${refreshingCard ? "animate-spin" : ""}`}
+                />
+                {refreshingCard ? "Refreshing..." : "Refresh"}
+              </button>
+              <button
+                type="button"
+                disabled={sendingEmail || refreshingCard}
                 onClick={() => void handleEmailScoutingReport()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
               >
