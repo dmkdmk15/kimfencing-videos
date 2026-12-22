@@ -817,6 +817,8 @@ def create_app(
         timeframe: str = Query(default="all", pattern="^(recent|7d|30d|90d|season|all)$"),
         opponent_handedness: Optional[str] = Query(default=None),
         tournament: Optional[str] = Query(default=None),
+        bout_type: Optional[str] = Query(default=None, pattern="^(all|pool|de)$"),
+        bout_outcome: Optional[str] = Query(default=None, pattern="^(all|wins|losses)$"),
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
@@ -825,6 +827,8 @@ def create_app(
             timeframe=timeframe,
             opponent_handedness=opponent_handedness,
             tournament=tournament,
+            bout_type=bout_type,
+            bout_outcome=bout_outcome,
         )
         return metrics
 

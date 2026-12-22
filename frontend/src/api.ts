@@ -312,12 +312,16 @@ export async function getDashboardMetrics(
   fencer: string,
   timeframe: "recent" | "7d" | "30d" | "90d" | "season" | "all",
   opponentHandedness: "all" | "Right" | "Left" = "all",
-  tournament?: string
+  tournament?: string,
+  boutType: "all" | "pool" | "de" = "all",
+  boutOutcome: "all" | "wins" | "losses" = "all"
 ): Promise<DashboardMetrics> {
   const params = new URLSearchParams({ timeframe });
   if (fencer && fencer !== "all") params.set("fencer", fencer);
   if (opponentHandedness !== "all") params.set("opponent_handedness", opponentHandedness);
   if (tournament && tournament !== "all") params.set("tournament", tournament);
+  if (boutType !== "all") params.set("bout_type", boutType);
+  if (boutOutcome !== "all") params.set("bout_outcome", boutOutcome);
   return apiFetch<DashboardMetrics>(`/api/dashboard?${params.toString()}`);
 }
 

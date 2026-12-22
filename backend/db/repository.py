@@ -219,6 +219,8 @@ class FencingRepositoryProtocol(Protocol):
         timeframe: str = "all",
         opponent_handedness: Optional[str] = None,
         tournament: Optional[str] = None,
+        bout_type: Optional[str] = None,
+        bout_outcome: Optional[str] = None,
     ) -> dict[str, Any]: ...
     def get_opponent_dossier_row(
         self, opponent_id: int, fencer_name: Optional[str] = None
@@ -1538,8 +1540,12 @@ class SQLiteFencingRepository:
         timeframe: str = "all",
         opponent_handedness: Optional[str] = None,
         tournament: Optional[str] = None,
+        bout_type: Optional[str] = None,
+        bout_outcome: Optional[str] = None,
     ) -> dict[str, Any]:
         tf = (timeframe or "all").strip().lower()
+        bt = (bout_type or "all").strip().lower()
+        bo = (bout_outcome or "all").strip().lower()
         explicit_tournament = (tournament or "").strip()
         if explicit_tournament.lower() == "all":
             explicit_tournament = ""
@@ -1620,6 +1626,43 @@ class SQLiteFencingRepository:
                 """,
                 params,
             ).fetchall()
+
+        if bt in ("pool", "de"):
+            want_pool = bt == "pool"
+            bout_rows = [
+                r
+                for r in bout_rows
+                if bool(re.search(r"\bpools?\b", r["tournament_event"] or "", re.IGNORECASE))
+                == want_pool
+            ]
+            all_touch_rows = [
+                r
+                for r in all_touch_rows
+                if bool(re.search(r"\bpools?\b", r["tournament_event"] or "", re.IGNORECASE))
+                == want_pool
+            ]
+
+        if bo in ("wins", "losses"):
+            want_outcome = "W" if bo == "wins" else "L"
+            touch_tallies: dict[str, list[int]] = {}
+            for r in all_touch_rows:
+                pair = touch_tallies.setdefault(r["bout_id"], [0, 0])
+                if r["result"] == "touch_for":
+                    pair[0] += 1
+                elif r["result"] == "touch_against":
+                    pair[1] += 1
+            matching_bout_ids = {
+                r["id"]
+                for r in bout_rows
+                if parse_bout_outcome(
+                    r["final_score"],
+                    touch_tallies.get(r["id"], [0, 0])[0],
+                    touch_tallies.get(r["id"], [0, 0])[1],
+                )
+                == want_outcome
+            }
+            bout_rows = [r for r in bout_rows if r["id"] in matching_bout_ids]
+            all_touch_rows = [r for r in all_touch_rows if r["bout_id"] in matching_bout_ids]
 
         total_bouts = len(bout_rows)
         needs_verification_count = sum(1 for r in all_touch_rows if r["needs_verification"])

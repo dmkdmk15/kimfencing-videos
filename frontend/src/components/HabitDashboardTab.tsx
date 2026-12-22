@@ -49,6 +49,8 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
   const [timeframe, setTimeframe] = useState<"recent" | "30d" | "90d" | "season" | "all">("recent");
   const [selectedTournament, setSelectedTournament] = useState<string>("");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
+  const [boutType, setBoutType] = useState<"all" | "pool" | "de">("all");
+  const [boutOutcome, setBoutOutcome] = useState<"all" | "wins" | "losses">("all");
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -59,7 +61,9 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
       selectedFencer,
       timeframe,
       opponentHandedness,
-      selectedTournament || undefined
+      selectedTournament || undefined,
+      boutType,
+      boutOutcome
     )
       .then((data) => {
         if (active) setMetrics(data);
@@ -70,7 +74,7 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
     return () => {
       active = false;
     };
-  }, [selectedFencer, timeframe, opponentHandedness, selectedTournament]);
+  }, [selectedFencer, timeframe, opponentHandedness, selectedTournament, boutType, boutOutcome]);
 
   const maxHabitError = Math.max(1, ...(metrics?.habit_errors.map((h) => h.count) ?? [1]));
   const maxPositive = Math.max(1, ...(metrics?.positive_habits.map((h) => h.count) ?? [1]));
@@ -82,9 +86,10 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
   return (
     <div className="space-y-5">
       {/* Filter Bar */}
-      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="grid grid-cols-12 lg:flex items-center gap-2">
+      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+        {/* Row 1: Fencer, Opponent Handedness, Bout Type, Bout Outcome */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+          <div className="grid grid-cols-12 sm:flex items-center gap-2">
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
@@ -135,7 +140,70 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-5 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100">
+          <div className="grid grid-cols-12 sm:flex items-center gap-2 lg:ml-auto">
+            <div
+              role="radiogroup"
+              aria-label="Filter by bout type"
+              className="col-span-6 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+            >
+              {(
+                [
+                  { value: "all", label: "All" },
+                  { value: "pool", label: "Pool" },
+                  { value: "de", label: "DE" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={boutType === opt.value}
+                  onClick={() => setBoutType(opt.value)}
+                  className={`h-full px-1.5 sm:px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    boutType === opt.value
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Filter by bout outcome"
+              className="col-span-6 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+            >
+              {(
+                [
+                  { value: "all", label: "All" },
+                  { value: "wins", label: "Wins" },
+                  { value: "losses", label: "Losses" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={boutOutcome === opt.value}
+                  onClick={() => setBoutOutcome(opt.value)}
+                  className={`h-full px-1 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    boutOutcome === opt.value
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Cohesive Time Period + Tournament Scope */}
+        <div className="flex flex-col md:flex-row md:items-center gap-2 pt-2.5 border-t border-slate-100">
+          <div className="grid grid-cols-5 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100 shrink-0">
             {TIMEFRAMES.map((tf) => {
               const isActive = !selectedTournament && timeframe === tf.value;
               return (
@@ -157,20 +225,18 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
               );
             })}
           </div>
-        </div>
 
-        {/* Tournament Selector Row */}
-        {availableTournaments.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+          {availableTournaments.length > 0 ? (
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <label
                 htmlFor="insights-tournament-filter"
-                className="text-xs font-semibold text-slate-500 shrink-0"
+                className="text-xs font-semibold text-slate-500 shrink-0 md:sr-only"
               >
                 Tournament
               </label>
               <select
                 id="insights-tournament-filter"
+                aria-label="Filter by tournament"
                 value={tournamentSelectValue}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -178,7 +244,7 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
                     timeframe === "recent" && val === mostRecentTournament ? "" : val
                   );
                 }}
-                className={`h-[42px] w-full sm:w-72 rounded-xl border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
+                className={`h-[42px] w-full md:max-w-xs rounded-xl border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
                   selectedTournament
                     ? "border-sky-300 bg-sky-50/60 text-sky-900"
                     : "border-slate-200 bg-slate-50 text-slate-700"
@@ -193,18 +259,18 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
                   </option>
                 ))}
               </select>
+              {selectedTournament ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTournament("")}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-900 whitespace-nowrap transition shrink-0"
+                >
+                  Clear
+                </button>
+              ) : null}
             </div>
-            {selectedTournament ? (
-              <button
-                type="button"
-                onClick={() => setSelectedTournament("")}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 transition"
-              >
-                Clear tournament filter
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </section>
 
       {loading || !metrics ? (
