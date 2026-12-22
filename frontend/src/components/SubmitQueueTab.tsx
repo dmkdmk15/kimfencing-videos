@@ -32,6 +32,7 @@ import {
   sortOpponentsByLastName,
   type AnalysisJob,
   type BoutMetadataPayload,
+  type BoutSummary,
   type Fencer,
   type JobStatus,
   type OpponentSummary,
@@ -488,9 +489,12 @@ export function SubmitQueueTab({
     };
   }
 
-  async function handleStartPicker() {
-    const payload = validateForm();
-    if (!payload) return;
+  const [duplicateConfirm, setDuplicateConfirm] = useState<{
+    payload: BoutMetadataPayload;
+    existingBout: BoutSummary;
+  } | null>(null);
+
+  async function launchPickerWithPayload(payload: BoutMetadataPayload) {
     setSubmitting(true);
     setQueuedNotice(null);
     try {
@@ -534,6 +538,35 @@ export function SubmitQueueTab({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleStartPicker() {
+    const payload = validateForm();
+    if (!payload) return;
+    setSubmitting(true);
+    setQueuedNotice(null);
+    try {
+      const existing = await listBouts({
+        fencer: payload.fencer_name,
+        opponent: payload.opponent_name,
+      });
+      const norm = (s?: string | null) => (s ?? "").trim().toLowerCase();
+      const matched = existing.find(
+        (b) =>
+          norm(b.fencer_name) === norm(payload.fencer_name) &&
+          norm(b.opponent_name) === norm(payload.opponent_name) &&
+          norm(b.tournament_event) === norm(payload.tournament_event) &&
+          norm(b.bout_date) === norm(payload.bout_date)
+      );
+      if (matched) {
+        setDuplicateConfirm({ payload, existingBout: matched });
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      // If duplicate check fails transiently, allow proceeding normally
+    }
+    await launchPickerWithPayload(payload);
   }
 
   async function handleAddOpponent() {
@@ -1326,6 +1359,74 @@ export function SubmitQueueTab({
           </div>
         )}
       </section>
+
+      {duplicateConfirm ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
+          onClick={() => setDuplicateConfirm(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-slate-900">
+                Existing Bout Report Found
+              </h3>
+              <p className="text-sm text-slate-600">
+                A bout report already exists for{" "}
+                <span className="font-semibold text-slate-900">
+                  {duplicateConfirm.existingBout.fencer_name} vs.{" "}
+                  {duplicateConfirm.existingBout.opponent_name}
+                </span>{" "}
+                ({duplicateConfirm.existingBout.tournament_event} ·{" "}
+                <span className="font-mono">{duplicateConfirm.existingBout.bout_date}</span>
+                {duplicateConfirm.existingBout.final_score
+                  ? ` · ${duplicateConfirm.existingBout.final_score.split(";")[0].trim()}`
+                  : ""}
+                ).
+              </p>
+              <p className="text-xs text-slate-500">
+                Choosing <strong>Overwrite Existing</strong> replaces the old bout card and refreshes the Scouting Report once the new video finishes analyzing (if the new job fails or is canceled, the existing bout stays intact).
+              </p>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDuplicateConfirm(null)}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = duplicateConfirm.payload;
+                  setDuplicateConfirm(null);
+                  void launchPickerWithPayload(payload);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Keep Both
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload: BoutMetadataPayload = {
+                    ...duplicateConfirm.payload,
+                    replace_bout_id: duplicateConfirm.existingBout.id,
+                  };
+                  setDuplicateConfirm(null);
+                  void launchPickerWithPayload(payload);
+                }}
+                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Overwrite Existing
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

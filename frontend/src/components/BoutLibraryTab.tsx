@@ -854,14 +854,13 @@ export function BoutLibraryTab({
                     subtitle={`Touches scored vs. received by tactical phase in this bout`}
                     variant="embedded"
                   />
-                  <MomentumClutchStats
-                    stats={computeMomentumStats(
-                      boutDetail.touches,
-                      isPoolEvent(boutDetail.tournament_event)
-                    )}
-                    subtitle="Score-state performance, bounce-back rate, and period splits in this bout"
-                    variant="embedded"
-                  />
+                  {!isPoolEvent(boutDetail.tournament_event) ? (
+                    <MomentumClutchStats
+                      stats={computeMomentumStats(boutDetail.touches, false)}
+                      subtitle="Score-state performance, bounce-back rate, and period splits in this bout"
+                      variant="embedded"
+                    />
+                  ) : null}
                 </>
               ) : null}
 

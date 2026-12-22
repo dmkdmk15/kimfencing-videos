@@ -388,6 +388,17 @@ class TwoStagePipeline:
             if job_id in self._cancelled_job_ids:
                 return
 
+            replace_bout_id = (metadata.get("replace_bout_id") or "").strip()
+            replaced_old = False
+            if replace_bout_id and replace_bout_id != bout["id"]:
+                replaced_old = self.repo.delete_bout(replace_bout_id)
+                if replaced_old:
+                    logger.info(
+                        "Replaced existing bout %s with newly analyzed bout %s",
+                        replace_bout_id,
+                        bout["id"],
+                    )
+
             # 3. Living Opponent Scouting Report Updater (Schema B)
             self.repo.update_job(
                 job_id,
@@ -399,6 +410,7 @@ class TwoStagePipeline:
                 opponent_id=bout["opponent_id"],
                 fencer_name=bout["fencer_name"],
                 latest_bout=bout,
+                ignore_existing_dossier=replaced_old,
                 on_status=lambda msg: _update_status_detail("updating_dossier", msg),
             )
 

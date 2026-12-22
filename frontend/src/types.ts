@@ -181,6 +181,7 @@ export interface BoutMetadataPayload {
   final_score: string;
   score_progression?: string;
   bout_date: string;
+  replace_bout_id?: string;
 }
 
 export interface PickerSessionResponse {
