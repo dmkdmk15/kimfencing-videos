@@ -1,9 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
+import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
+
+_DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
+_TIME_RE = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
+
+
+def _hms_to_seconds(hours: str, minutes: str, seconds: str) -> float:
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
 def build_ffmpeg_command(input_path: Path, output_path: Path) -> list[str]:
@@ -100,6 +109,7 @@ async def compress_video_clip(
     output_path: Path,
     *,
     ffmpeg_binary: Optional[str] = None,
+    on_progress: Optional[Callable[[Optional[int], float, Optional[float]], None]] = None,
 ) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg_exe = ffmpeg_binary or shutil.which("ffmpeg")
@@ -108,13 +118,63 @@ async def compress_video_clip(
         cmd[0] = ffmpeg_exe
         proc = await asyncio.create_subprocess_exec(
             *cmd,
-            stdout=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
         )
-        _, stderr = await proc.communicate()
+        stderr_tail = ""
+        total_seconds: Optional[float] = None
+        last_reported_pct: Optional[int] = None
+        last_reported_at = 0.0
+        buf = ""
+        try:
+            assert proc.stderr is not None
+            while True:
+                chunk = await proc.stderr.read(2048)
+                if not chunk:
+                    break
+                text = chunk.decode("utf-8", errors="replace")
+                stderr_tail = (stderr_tail + text)[-1500:]
+                buf += text
+                parts = re.split(r"[\r\n]+", buf)
+                buf = parts.pop() if parts else ""
+                for line in parts:
+                    if total_seconds is None:
+                        dur_m = _DURATION_RE.search(line)
+                        if dur_m:
+                            dur = _hms_to_seconds(*dur_m.groups())
+                            if dur > 0:
+                                total_seconds = dur
+                    if on_progress is not None:
+                        time_m = _TIME_RE.search(line)
+                        if time_m:
+                            cur = _hms_to_seconds(*time_m.groups())
+                            pct: Optional[int] = (
+                                min(99, max(0, int((cur / total_seconds) * 100)))
+                                if total_seconds
+                                else None
+                            )
+                            now = time.monotonic()
+                            if (
+                                (pct is not None and pct != last_reported_pct)
+                                or (now - last_reported_at >= 1.0)
+                            ):
+                                last_reported_pct = pct
+                                last_reported_at = now
+                                try:
+                                    on_progress(pct, cur, total_seconds)
+                                except Exception:
+                                    pass
+            await proc.wait()
+        except asyncio.CancelledError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except ProcessLookupError:
+                pass
+            raise
+
         if proc.returncode != 0:
-            err_tail = stderr.decode("utf-8", errors="replace")[-1000:]
-            raise RuntimeError(f"ffmpeg compression failed (exit {proc.returncode}): {err_tail}")
+            raise RuntimeError(f"ffmpeg compression failed (exit {proc.returncode}): {stderr_tail[-1000:]}")
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise RuntimeError("ffmpeg completed but output video file is missing or empty.")
         return output_path

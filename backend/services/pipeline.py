@@ -47,7 +47,17 @@ class TwoStagePipeline:
         self._active_stage2_task: Optional[asyncio.Task[None]] = None
         self._cancelled_job_ids: set[str] = set()
         self._queued_job_ids: set[str] = set()
+        self._live_status_detail: dict[str, str] = {}
         self._download_semaphore = asyncio.Semaphore(3)
+
+    def get_live_status_detail(self, job_id: str) -> Optional[str]:
+        return self._live_status_detail.get(job_id)
+
+    @staticmethod
+    def _format_mmss(seconds: float) -> str:
+        total_secs = max(0, int(seconds))
+        mins, secs = divmod(total_secs, 60)
+        return f"{mins:02d}:{secs:02d}"
 
     @staticmethod
     def _is_gcs_uri(ref: str) -> bool:
@@ -348,9 +358,33 @@ class TwoStagePipeline:
                         clear_error=True,
                     )
                     out_path = compressed_dir / f"{raw_path.stem}_720p.mp4"
+
+                    def _on_compress_progress(
+                        pct: Optional[int],
+                        cur_sec: float,
+                        tot_sec: Optional[float],
+                        clip_idx: int = idx,
+                        clip_total: int = total,
+                    ) -> None:
+                        cur_str = self._format_mmss(cur_sec)
+                        if pct is not None and tot_sec:
+                            tot_str = self._format_mmss(tot_sec)
+                            self._live_status_detail[job_id] = (
+                                f"Compressing clip {clip_idx} of {clip_total} ({pct}% · {cur_str} / {tot_str})..."
+                            )
+                        else:
+                            self._live_status_detail[job_id] = (
+                                f"Compressing clip {clip_idx} of {clip_total} ({cur_str})..."
+                            )
+
                     try:
-                        await compress_video_clip(raw_path, out_path)
+                        await compress_video_clip(
+                            raw_path,
+                            out_path,
+                            on_progress=_on_compress_progress,
+                        )
                     finally:
+                        self._live_status_detail.pop(job_id, None)
                         # Immediately free /tmp RAM for GCS-staged raw clips once compressed
                         if is_gcs:
                             raw_path.unlink(missing_ok=True)

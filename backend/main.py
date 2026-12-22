@@ -565,12 +565,17 @@ def create_app(
     async def list_jobs(
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_pipeline: TwoStagePipeline = Depends(get_pipeline),
     ) -> dict[str, Any]:
         jobs = current_repo.list_jobs(limit=50)
         for job in jobs:
             session = app.state.chunk_uploads.get(job["id"])
             if session and session.get("status_detail") and job.get("status") == "downloading":
                 job["status_detail"] = session["status_detail"]
+            elif job.get("status") == "compressing":
+                live_detail = current_pipeline.get_live_status_detail(job["id"])
+                if live_detail:
+                    job["status_detail"] = live_detail
         return {"jobs": jobs}
 
     @app.post("/api/jobs/{job_id}/retry")
