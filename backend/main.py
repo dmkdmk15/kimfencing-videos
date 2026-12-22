@@ -96,7 +96,7 @@ def create_app(
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         if gcs_sync is not None and isinstance(app_repo, SQLiteFencingRepository):
             gcs_sync.download_if_exists()
-            app_repo.set_on_write(gcs_sync.upload_snapshot)
+            app_repo.set_on_write(gcs_sync.schedule_upload)
             gcs_sync.run_without_upload(app_repo.init_db)
             if app_settings.default_fencers:
                 gcs_sync.run_without_upload(
@@ -113,7 +113,7 @@ def create_app(
         finally:
             await pipeline.stop()
             if gcs_sync is not None:
-                gcs_sync.upload_snapshot()
+                gcs_sync.flush(force=True)
 
     app = FastAPI(
         title="Kim Fencing Video Analyzer",
@@ -509,11 +509,7 @@ def create_app(
         session["received_bytes"] += len(chunk_bytes)
         total_bytes = session["total_bytes"]
         pct = min(99, int((session["received_bytes"] / total_bytes) * 100)) if total_bytes > 0 else 0
-        current_repo.update_job(
-            job_id,
-            status="downloading",
-            status_detail=f"Uploading clip {file_index + 1} of {len(files)} ({pct}%)...",
-        )
+        session["status_detail"] = f"Uploading clip {file_index + 1} of {len(files)} ({pct}%)..."
         return {"ok": True, "received": entry["received"], "pct": pct}
 
     @app.post("/api/jobs/upload/{job_id}/complete")
@@ -570,7 +566,12 @@ def create_app(
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
-        return {"jobs": current_repo.list_jobs(limit=50)}
+        jobs = current_repo.list_jobs(limit=50)
+        for job in jobs:
+            session = app.state.chunk_uploads.get(job["id"])
+            if session and session.get("status_detail") and job.get("status") == "downloading":
+                job["status_detail"] = session["status_detail"]
+        return {"jobs": jobs}
 
     @app.post("/api/jobs/{job_id}/retry")
     async def retry_job(

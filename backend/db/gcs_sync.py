@@ -32,6 +32,9 @@ class GcsSqliteSync:
         self.object_name = object_name.strip().lstrip("/") or "db/kimfencing.db"
         self._client = client
         self._lock = threading.Lock()
+        self._timer_lock = threading.Lock()
+        self._timer: Optional[threading.Timer] = None
+        self._dirty = False
         self._suppress_uploads = False
 
     def _get_client(self) -> Any:
@@ -96,6 +99,9 @@ class GcsSqliteSync:
         ):
             return False
 
+        with self._timer_lock:
+            self._dirty = False
+
         with self._lock:
             fd, tmp_name = tempfile.mkstemp(
                 prefix="gcs_backup_", suffix=".db", dir=str(self.db_path.parent)
@@ -127,6 +133,41 @@ class GcsSqliteSync:
             finally:
                 if tmp_path.exists():
                     tmp_path.unlink(missing_ok=True)
+
+    def schedule_upload(self, delay: float = 1.5) -> None:
+        """Coalesce bursts of DB writes into a single background GCS upload."""
+        if (
+            self._suppress_uploads
+            or not self.bucket_name
+            or str(self.db_path) == ":memory:"
+        ):
+            return
+        with self._timer_lock:
+            self._dirty = True
+            if self._timer is not None:
+                self._timer.cancel()
+            timer = threading.Timer(delay, self._run_scheduled_upload)
+            timer.daemon = True
+            self._timer = timer
+            timer.start()
+
+    def _run_scheduled_upload(self) -> None:
+        with self._timer_lock:
+            self._timer = None
+            if not self._dirty:
+                return
+        self.upload_snapshot()
+
+    def flush(self, force: bool = False) -> bool:
+        """Cancel any pending debounced upload and immediately persist if dirty or forced."""
+        with self._timer_lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            should_upload = force or self._dirty
+        if should_upload:
+            return self.upload_snapshot()
+        return False
 
     def run_without_upload(self, fn: Any) -> Any:
         """Run initialization/migration without triggering redundant mid-startup uploads."""

@@ -100,7 +100,7 @@ export async function pollPickerSession(sessionId: string): Promise<PickerPollRe
   return apiFetch<PickerPollResponse>(`/api/picker/sessions/${encodeURIComponent(sessionId)}`);
 }
 
-const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MiB — safely below Cloud Run's 32 MiB HTTP limit
+const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024; // 16 MiB — safely below Cloud Run's 32 MiB HTTP limit
 
 export async function uploadLocalBoutVideos(
   metadata: BoutMetadataPayload,

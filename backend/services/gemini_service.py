@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Optional, TypeVar
 
@@ -242,6 +243,17 @@ class GeminiFencingService:
             f"fencers restarted in place on the strip (off-target or simultaneous)—NEVER use an earlier off-target halt's "
             f"timestamp, strip_zone, phase, habit_tag, or action_type. Set timestamp to the exact moment that final valid "
             f"scoring touch lands, and classify all fields strictly from that final phrase. "
+            f"4) SCORE & TOUCH-COUNT RECONCILIATION (NO SILENTLY DROPPED TOUCHES): Before finalizing your JSON, verify that "
+            f"(a) the total number of touch_for and touch_against entries in touches[] EXACTLY matches the final score "
+            f"(e.g., for 13-15, log 13 touch_for and 15 touch_against = 28 touches) with an unbroken score_before chain "
+            f"from 0-0 to the final score—if the visible scoreboard jumps by more than 1 point, go back and locate the "
+            f"missed touch(es) in the video rather than skipping them (only omit a touch if the camera literally cut out "
+            f"and missed it); "
+            f"(b) user-provided period scores (P1, P2, P3) are cumulative period-end anchors—align period transitions and "
+            f"cumulative counts in touches[] to them (unless the clearly legible on-screen scoreboard shows a different "
+            f"period-end score, in which case follow the visible scoreboard consistently); and "
+            f"(c) bout_summary, key_turning_points, and touches[] are 100% mathematically consistent with one another "
+            f"(never cite a score or run in bout_summary that contradicts the logged touches[]). "
             f"{fencer_id_rule}"
             f"Log every scoring touch (and major tactical turning points). "
             f"Use ONLY the allowed enum values for strip_zone, phase, error_type, habit_tag, action_type, and target_line. "
@@ -284,17 +296,12 @@ class GeminiFencingService:
             raise ValueError("No compressed video clips provided for Gemini analysis.")
 
         client = self._get_client()
-        uploaded_files: list[Any] = []
+        total = len(clip_paths)
+        uploaded_slots: list[Optional[Any]] = [None] * total
         try:
-            total = len(clip_paths)
-            for idx, clip_path in enumerate(clip_paths, start=1):
-                if on_status:
-                    on_status(f"Uploading clip {idx} of {total} to Gemini...")
+            def _upload_and_wait(idx: int, clip_path: Path) -> Any:
                 uploaded = client.files.upload(file=str(clip_path))
-                uploaded_files.append(uploaded)
-
-                if on_status and _file_state_name(uploaded) != "ACTIVE":
-                    on_status(f"Waiting for Gemini to process clip {idx} of {total}...")
+                uploaded_slots[idx] = uploaded
 
                 deadline = time.monotonic() + 600.0
                 while _file_state_name(uploaded) != "ACTIVE":
@@ -302,10 +309,30 @@ class GeminiFencingService:
                     if state_name == "FAILED":
                         raise RuntimeError(f"Gemini Files API processing failed for {clip_path.name}.")
                     if time.monotonic() > deadline:
-                        raise TimeoutError(f"Timed out waiting for Gemini Files API ACTIVE state on {clip_path.name}.")
+                        raise TimeoutError(
+                            f"Timed out waiting for Gemini Files API ACTIVE state on {clip_path.name}."
+                        )
                     time.sleep(self.file_poll_interval)
                     uploaded = client.files.get(name=uploaded.name)
-                    uploaded_files[-1] = uploaded
+                    uploaded_slots[idx] = uploaded
+                return uploaded
+
+            if total == 1:
+                if on_status:
+                    on_status("Uploading clip 1 of 1 to Gemini...")
+                _upload_and_wait(0, clip_paths[0])
+            else:
+                if on_status:
+                    on_status(f"Uploading {total} clips to Gemini in parallel...")
+                with ThreadPoolExecutor(max_workers=min(3, total)) as pool:
+                    futures = [
+                        pool.submit(_upload_and_wait, idx, clip_path)
+                        for idx, clip_path in enumerate(clip_paths)
+                    ]
+                    for fut in futures:
+                        fut.result()
+
+            uploaded_files = [f for f in uploaded_slots if f is not None]
 
             input_parts: list[dict[str, Any]] = []
             for idx, (clip_path, remote_file) in enumerate(zip(clip_paths, uploaded_files), start=1):
@@ -390,8 +417,8 @@ class GeminiFencingService:
                 on_status=on_status,
             )
         finally:
-            for remote_file in uploaded_files:
-                file_name = getattr(remote_file, "name", None)
+            for remote_file in uploaded_slots:
+                file_name = getattr(remote_file, "name", None) if remote_file is not None else None
                 if file_name:
                     try:
                         client.files.delete(name=file_name)

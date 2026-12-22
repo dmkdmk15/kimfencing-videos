@@ -1371,7 +1371,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
       }`}
     >
       {/* Row 1: Period, Timestamp, Score Before, Strip Zone, Phase, Action, Target, Opponent Tendency & Verification */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 min-w-0 flex-1">
           <select
             aria-label="Period"
@@ -1512,7 +1512,7 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
         </div>
 
         {touch.needs_verification ? (
-          <div className="inline-flex items-center gap-1.5 shrink-0">
+          <div className="order-first lg:order-none inline-flex items-center justify-between lg:justify-end gap-1.5 shrink-0">
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
               <AlertTriangle className="w-3 h-3" />
               Needs verification

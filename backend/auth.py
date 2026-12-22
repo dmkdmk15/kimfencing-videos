@@ -370,6 +370,9 @@ async def auth_callback(
         scopes=token_data.get("scope", " ".join(OAUTH_SCOPES)),
         expires_at=session_expires_at,
     )
+    gcs_sync = getattr(request.app.state, "gcs_sync", None)
+    if gcs_sync is not None:
+        gcs_sync.flush(force=True)
 
     signed_session = sign_cookie_payload({"sid": session_id}, settings.session_secret_key)
     resp = RedirectResponse(url="/", status_code=302)
