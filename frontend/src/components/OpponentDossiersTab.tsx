@@ -364,19 +364,19 @@ export function OpponentDossiersTab({
                   ) : null}
                 </div>
 
-                <div className="text-right shrink-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:flex-col sm:items-end sm:gap-1 shrink-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Head-to-Head
                   </p>
                   <span
-                    className={`inline-block font-mono text-xl font-bold tabular-nums px-3 py-1 rounded-xl whitespace-nowrap ${getH2hPillClass(
+                    className={`inline-block font-mono text-base sm:text-xl font-bold tabular-nums px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl whitespace-nowrap ${getH2hPillClass(
                       card.opponent.record_label
                     )}`}
                   >
                     {card.opponent.record_label}
                   </span>
                   {card.opponent.pool_record_label || card.opponent.de_record_label ? (
-                    <p className="mt-1 font-mono text-[11px] font-medium text-slate-500 whitespace-nowrap tabular-nums">
+                    <p className="font-mono text-[11px] font-medium text-slate-500 whitespace-nowrap tabular-nums">
                       Pool {card.opponent.pool_record_label ?? "0-0"} · DE {card.opponent.de_record_label ?? "0-0"}
                     </p>
                   ) : null}
@@ -669,7 +669,7 @@ export function OpponentDossiersTab({
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="text-base font-bold text-slate-900">
                           {parseOpponentName(opp.name).display}
