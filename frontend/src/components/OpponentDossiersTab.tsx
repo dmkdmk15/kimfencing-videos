@@ -120,6 +120,7 @@ export function OpponentDossiersTab({
   selectedOpponentFencer,
   onSelectOpponent,
   onOpenBout,
+  onRefreshOpponents,
 }: OpponentDossiersTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [fencerFilter, setFencerFilter] = useState<string>(() => {
