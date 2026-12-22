@@ -95,14 +95,23 @@ export function PhasePerformance({
               ? "border-rose-200 bg-rose-50/40"
               : "border-slate-200 bg-slate-50/50";
 
+          const meta = BOUT_PHASES.find((p) => p.value === item.phase);
+
           return (
             <div
               key={item.phase}
               className={`rounded-xl border px-3 py-2.5 flex flex-col justify-between gap-1.5 ${tintClass}`}
             >
-              <p className="text-xs font-bold text-slate-800 leading-tight">
-                {formatEnumLabel(item.phase)}
-              </p>
+              <div>
+                <p className="text-xs font-bold text-slate-800 leading-tight">
+                  {meta?.label ?? formatEnumLabel(item.phase)}
+                </p>
+                {meta?.description ? (
+                  <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
+                    {meta.description}
+                  </p>
+                ) : null}
+              </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
                   {item.total > 0 ? `${item.win_pct}%` : "—"}

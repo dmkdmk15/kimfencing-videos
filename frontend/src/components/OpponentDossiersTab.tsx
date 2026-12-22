@@ -364,17 +364,22 @@ export function OpponentDossiersTab({
                   ) : null}
                 </div>
 
-                <div className="text-right">
+                <div className="text-right shrink-0">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     Head-to-Head
                   </p>
                   <span
-                    className={`inline-block font-mono text-xl font-bold tabular-nums px-3 py-1 rounded-xl ${getH2hPillClass(
+                    className={`inline-block font-mono text-xl font-bold tabular-nums px-3 py-1 rounded-xl whitespace-nowrap ${getH2hPillClass(
                       card.opponent.record_label
                     )}`}
                   >
                     {card.opponent.record_label}
                   </span>
+                  {card.opponent.pool_record_label || card.opponent.de_record_label ? (
+                    <p className="mt-1 font-mono text-[11px] font-medium text-slate-500 whitespace-nowrap tabular-nums">
+                      Pool {card.opponent.pool_record_label ?? "0-0"} · DE {card.opponent.de_record_label ?? "0-0"}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -680,13 +685,20 @@ export function OpponentDossiersTab({
                         {opp.last_bout_date ? ` · Last: ${opp.last_bout_date}` : ""}
                       </p>
                     </div>
-                    <span
-                      className={`font-mono text-sm font-bold px-2.5 py-1 rounded-lg shrink-0 ${getH2hPillClass(
-                        opp.record_label
-                      )}`}
-                    >
-                      H2H {opp.record_label}
-                    </span>
+                    <div className="flex flex-col items-end shrink-0">
+                      <span
+                        className={`font-mono text-sm font-bold px-2.5 py-1 rounded-lg whitespace-nowrap ${getH2hPillClass(
+                          opp.record_label
+                        )}`}
+                      >
+                        H2H {opp.record_label}
+                      </span>
+                      {opp.pool_record_label || opp.de_record_label ? (
+                        <span className="mt-1 font-mono text-[10px] font-medium text-slate-500 whitespace-nowrap tabular-nums">
+                          Pool {opp.pool_record_label ?? "0-0"} · DE {opp.de_record_label ?? "0-0"}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                   {opp.style_preview ? (
                     <p className="text-sm text-slate-600 line-clamp-2">{opp.style_preview}</p>

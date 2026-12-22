@@ -43,13 +43,37 @@ export const STRIP_ZONES: { value: StripZone; label: string; shortLabel: string 
   { value: "opponent_warning_box", label: "Opponent Warning Box", shortLabel: "Opp Box" },
 ];
 
-export const BOUT_PHASES: { value: BoutPhase; label: string }[] = [
-  { value: "off_the_line", label: "Off the Line" },
-  { value: "own_march", label: "Own March" },
-  { value: "defense_vs_march", label: "Defense vs March" },
-  { value: "pull_short_takeover", label: "Pull Short / Takeover" },
-  { value: "counterattack_aip", label: "Counterattack / AiP" },
-  { value: "close_quarters", label: "Close Quarters" },
+export const BOUT_PHASES: { value: BoutPhase; label: string; description: string }[] = [
+  {
+    value: "off_the_line",
+    label: "Off the Line",
+    description: "Immediate action right after \"Fence!\"",
+  },
+  {
+    value: "own_march",
+    label: "Own March",
+    description: "Pushing opponent back with right-of-way",
+  },
+  {
+    value: "defense_vs_march",
+    label: "Defense vs March",
+    description: "Defending against opponent's forward march",
+  },
+  {
+    value: "pull_short_takeover",
+    label: "Pull Short / Takeover",
+    description: "Drawing opponent short, then taking over",
+  },
+  {
+    value: "counterattack_aip",
+    label: "Counterattack / AiP",
+    description: "Hitting into prep or counterattacking",
+  },
+  {
+    value: "close_quarters",
+    label: "Close Quarters",
+    description: "Infighting and tight-distance exchanges",
+  },
 ];
 
 export type ActionType =
@@ -167,6 +191,8 @@ export interface OpponentSummary {
   losses: number;
   draws: number;
   record_label: string;
+  pool_record_label?: string;
+  de_record_label?: string;
   last_bout_date: string | null;
   last_tournament: string | null;
 }
@@ -395,6 +421,8 @@ export interface OpponentScoutingCard {
     losses: number;
     draws: number;
     record_label: string;
+    pool_record_label?: string;
+    de_record_label?: string;
     last_bout_date: string | null;
     last_tournament: string | null;
   };

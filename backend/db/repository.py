@@ -734,14 +734,33 @@ class SQLiteFencingRepository:
         wins = 0
         losses = 0
         draws = 0
+        pool_wins = 0
+        pool_losses = 0
+        pool_draws = 0
+        de_wins = 0
+        de_losses = 0
+        de_draws = 0
         for b in bouts:
             outcome = parse_bout_outcome(b["final_score"], b["touches_for"] or 0, b["touches_against"] or 0)
+            is_pool = bool(re.search(r"\bpools?\b", b["tournament_event"] or "", re.IGNORECASE))
             if outcome == "W":
                 wins += 1
+                if is_pool:
+                    pool_wins += 1
+                else:
+                    de_wins += 1
             elif outcome == "L":
                 losses += 1
+                if is_pool:
+                    pool_losses += 1
+                else:
+                    de_losses += 1
             else:
                 draws += 1
+                if is_pool:
+                    pool_draws += 1
+                else:
+                    de_draws += 1
         last_bout = bouts[0] if bouts else None
         return {
             "bouts_count": len(bouts),
@@ -749,6 +768,8 @@ class SQLiteFencingRepository:
             "losses": losses,
             "draws": draws,
             "record_label": f"{wins}-{losses}" + (f"-{draws}" if draws else ""),
+            "pool_record_label": f"{pool_wins}-{pool_losses}" + (f"-{pool_draws}" if pool_draws else ""),
+            "de_record_label": f"{de_wins}-{de_losses}" + (f"-{de_draws}" if de_draws else ""),
             "last_bout_date": last_bout["bout_date"] if last_bout else None,
             "last_tournament": last_bout["tournament_event"] if last_bout else None,
         }
