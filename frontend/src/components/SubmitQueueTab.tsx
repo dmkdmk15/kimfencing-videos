@@ -177,56 +177,49 @@ export function SubmitQueueTab({
     };
   }, [jobs.length]);
 
-  const [dismissedRecentTournaments, setDismissedRecentTournaments] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem("kimfencing_dismissed_tournaments");
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  });
+  const [tournamentDropdownOpen, setTournamentDropdownOpen] = useState(false);
+  const tournamentComboRef = useRef<HTMLDivElement | null>(null);
 
-  const recentTournaments = useMemo(() => {
+  const allTournaments = useMemo(() => {
     const jobNames = jobs
       .map((j) => extractTournamentName(j.metadata?.tournament_event))
       .filter(Boolean);
-    const dismissedSet = new Set(
-      dismissedRecentTournaments.map((t) => normalizeTournamentKey(t)).filter(Boolean)
-    );
     const seen = new Set<string>();
     const result: string[] = [];
     for (const rawName of [...savedRecentTournaments, ...jobNames, ...boutTournaments]) {
       const cleaned = extractTournamentName(rawName);
       if (!cleaned) continue;
       const key = cleaned.toLowerCase();
-      if (dismissedSet.has(key)) continue;
       if (!seen.has(key)) {
         seen.add(key);
         result.push(cleaned);
-        if (result.length >= 3) break;
       }
     }
     return result;
-  }, [savedRecentTournaments, dismissedRecentTournaments, jobs, boutTournaments]);
+  }, [savedRecentTournaments, jobs, boutTournaments]);
+
+  const trimmedTournamentName = tournamentName.trim();
+  const filteredTournaments = useMemo(() => {
+    const q = trimmedTournamentName.toLowerCase();
+    if (!q) return allTournaments;
+    return allTournaments.filter((t) => t.toLowerCase().includes(q));
+  }, [allTournaments, trimmedTournamentName]);
+
+  const hasExactTournamentMatch = useMemo(() => {
+    if (!trimmedTournamentName) return false;
+    const target = trimmedTournamentName.toLowerCase();
+    return allTournaments.some((t) => t.toLowerCase() === target);
+  }, [allTournaments, trimmedTournamentName]);
+
+  const showNewTournamentPrompt =
+    trimmedTournamentName.length > 0 && !hasExactTournamentMatch;
 
   const rememberTournament = (name: string) => {
     const cleaned = extractTournamentName(name);
     if (!cleaned) return;
     const key = cleaned.toLowerCase();
-    setDismissedRecentTournaments((prev) => {
-      const next = prev.filter((t) => normalizeTournamentKey(t) !== key);
-      if (next.length !== prev.length) {
-        try {
-          window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
-        } catch {
-          // Ignore storage errors
-        }
-      }
-      return next;
-    });
     setSavedRecentTournaments((prev) => {
-      const next = [cleaned, ...prev.filter((t) => normalizeTournamentKey(t) !== key)].slice(0, 3);
+      const next = [cleaned, ...prev.filter((t) => normalizeTournamentKey(t) !== key)].slice(0, 25);
       try {
         window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
       } catch {
@@ -236,30 +229,14 @@ export function SubmitQueueTab({
     });
   };
 
-  const dismissRecentTournament = (name: string) => {
-    const cleaned = extractTournamentName(name);
+  function handleAddTournament() {
+    const cleaned = extractTournamentName(tournamentName);
     if (!cleaned) return;
-    const key = cleaned.toLowerCase();
-    setSavedRecentTournaments((prev) => {
-      const next = prev.filter((t) => normalizeTournamentKey(t) !== key);
-      try {
-        window.localStorage.setItem("kimfencing_recent_tournaments", JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-    setDismissedRecentTournaments((prev) => {
-      if (prev.some((t) => normalizeTournamentKey(t) === key)) return prev;
-      const next = [...prev, key];
-      try {
-        window.localStorage.setItem("kimfencing_dismissed_tournaments", JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
+    rememberTournament(cleaned);
+    setTournamentName(cleaned);
+    setTournamentDropdownOpen(false);
+    setErrorMsg(null);
+  }
 
   // Optional score fields (Fencer's score first)
   const [poolScore, setPoolScore] = useState<string>("");
@@ -295,6 +272,12 @@ export function SubmitQueueTab({
         !opponentComboRef.current.contains(event.target as Node)
       ) {
         setOpponentDropdownOpen(false);
+      }
+      if (
+        tournamentComboRef.current &&
+        !tournamentComboRef.current.contains(event.target as Node)
+      ) {
+        setTournamentDropdownOpen(false);
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
@@ -854,27 +837,71 @@ export function SubmitQueueTab({
           </div>
 
           {/* Tournament Name, Event Type, and Round in One Row */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-6">
+              <div ref={tournamentComboRef} className="sm:col-span-6 relative">
                 <label htmlFor="tournament-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   Tournament Name
                 </label>
-                <input
-                  id="tournament-input"
-                  type="text"
-                  list="recent-tournaments-list"
-                  value={tournamentName}
-                  onChange={(e) => setTournamentName(e.target.value)}
-                  placeholder="e.g., Dec SYC"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                />
-                {recentTournaments.length > 0 ? (
-                  <datalist id="recent-tournaments-list">
-                    {recentTournaments.map((t) => (
-                      <option key={t} value={t} />
-                    ))}
-                  </datalist>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="tournament-input"
+                    type="text"
+                    autoComplete="off"
+                    value={tournamentName}
+                    onFocus={() => setTournamentDropdownOpen(true)}
+                    onChange={(e) => {
+                      setTournamentName(e.target.value);
+                      setTournamentDropdownOpen(true);
+                    }}
+                    placeholder="Search existing or type new tournament..."
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-9 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                  {tournamentName ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTournamentName("");
+                        setTournamentDropdownOpen(true);
+                      }}
+                      aria-label="Clear tournament"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {tournamentDropdownOpen && filteredTournaments.length > 0 ? (
+                  <ul
+                    role="listbox"
+                    aria-label="Matching tournaments"
+                    className="absolute z-20 mt-1.5 w-full max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                  >
+                    {filteredTournaments.map((t) => {
+                      const isSelected = trimmedTournamentName.toLowerCase() === t.toLowerCase();
+                      return (
+                        <li key={t}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTournamentName(t);
+                              setTournamentDropdownOpen(false);
+                              setErrorMsg(null);
+                            }}
+                            className={`w-full px-3.5 py-2 text-left text-sm transition ${
+                              isSelected
+                                ? "bg-sky-50 text-sky-900 font-semibold"
+                                : "text-slate-800 hover:bg-slate-50"
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 ) : null}
               </div>
 
@@ -915,45 +942,19 @@ export function SubmitQueueTab({
               </div>
             </div>
 
-            {recentTournaments.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-0.5">
-                  Recent:
-                </span>
-                {recentTournaments.map((t) => {
-                  const isSelected = tournamentName.trim().toLowerCase() === t.toLowerCase();
-                  return (
-                    <span
-                      key={t}
-                      className={`inline-flex items-center gap-1 rounded-full pl-2.5 pr-1.5 py-1 text-xs font-medium transition ${
-                        isSelected
-                          ? "bg-slate-900 text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setTournamentName(t)}
-                        className="leading-none"
-                      >
-                        {t}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => dismissRecentTournament(t)}
-                        title={`Remove ${t} from recent events`}
-                        aria-label={`Remove ${t} from recent events`}
-                        className={`rounded-full p-0.5 transition ${
-                          isSelected
-                            ? "text-slate-300 hover:text-white hover:bg-slate-700"
-                            : "text-slate-400 hover:text-slate-700 hover:bg-slate-300/70"
-                        }`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  );
-                })}
+            {showNewTournamentPrompt ? (
+              <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-xs text-slate-700">
+                  Add <span className="font-semibold text-slate-900">&ldquo;{trimmedTournamentName}&rdquo;</span> as a new tournament?
+                </p>
+                <button
+                  type="button"
+                  onClick={handleAddTournament}
+                  className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Tournament
+                </button>
               </div>
             ) : null}
           </div>

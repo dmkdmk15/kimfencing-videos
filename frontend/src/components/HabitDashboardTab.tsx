@@ -75,6 +75,9 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
   const maxHabitError = Math.max(1, ...(metrics?.habit_errors.map((h) => h.count) ?? [1]));
   const maxPositive = Math.max(1, ...(metrics?.positive_habits.map((h) => h.count) ?? [1]));
   const availableTournaments = metrics?.available_tournaments ?? [];
+  const mostRecentTournament = availableTournaments[0] ?? null;
+  const tournamentSelectValue =
+    selectedTournament || (timeframe === "recent" && mostRecentTournament ? mostRecentTournament : "");
 
   return (
     <div className="space-y-5">
@@ -168,22 +171,25 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
               </label>
               <select
                 id="insights-tournament-filter"
-                value={selectedTournament}
-                onChange={(e) => setSelectedTournament(e.target.value)}
+                value={tournamentSelectValue}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedTournament(
+                    timeframe === "recent" && val === mostRecentTournament ? "" : val
+                  );
+                }}
                 className={`h-[42px] w-full sm:w-72 rounded-xl border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
                   selectedTournament
                     ? "border-sky-300 bg-sky-50/60 text-sky-900"
                     : "border-slate-200 bg-slate-50 text-slate-700"
                 }`}
               >
-                <option value="">
-                  {timeframe === "recent" && metrics?.resolved_tournament
-                    ? `Most Recent (${metrics.resolved_tournament})`
-                    : "All Tournaments"}
-                </option>
-                {availableTournaments.map((tName) => (
+                {timeframe !== "recent" ? (
+                  <option value="">All Tournaments</option>
+                ) : null}
+                {availableTournaments.map((tName, idx) => (
                   <option key={tName} value={tName}>
-                    {tName}
+                    {idx === 0 ? `${tName} (Most Recent)` : tName}
                   </option>
                 ))}
               </select>
@@ -196,11 +202,6 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
               >
                 Clear tournament filter
               </button>
-            ) : timeframe === "recent" && metrics?.resolved_tournament ? (
-              <span className="text-xs text-slate-500">
-                Showing most recent tournament:{" "}
-                <span className="font-semibold text-slate-800">{metrics.resolved_tournament}</span>
-              </span>
             ) : null}
           </div>
         ) : null}
