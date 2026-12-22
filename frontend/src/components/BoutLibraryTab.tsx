@@ -925,7 +925,7 @@ export function BoutLibraryTab({
                   </h3>
                   <p className="text-xs text-slate-500">
                     {showTouchLog
-                      ? "Edit result, habit, error type, summary, or verification flag inline."
+                      ? "Edit result, habit, error type, or summary inline and resolve any flagged touches."
                       : "Click to expand individual touches and inline editor."}
                   </p>
                 </button>
@@ -1338,6 +1338,27 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
     }
   }
 
+  function handleResolveVerification() {
+    const updates: TouchPatchUpdates = { needs_verification: false };
+    const cleanTs = timestampDraft.trim();
+    if (cleanTs && cleanTs !== touch.timestamp) {
+      updates.timestamp = cleanTs;
+    }
+    const cleanScore = scoreBeforeDraft.trim();
+    if (cleanScore !== (touch.score_before ?? "").trim()) {
+      updates.score_before = cleanScore;
+    }
+    const cleanOpp = oppTendencyDraft.trim();
+    if (cleanOpp !== (touch.opp_tendency ?? "").trim()) {
+      updates.opp_tendency = cleanOpp;
+    }
+    const cleanSummary = summaryDraft.trim();
+    if (cleanSummary && cleanSummary !== touch.action_summary) {
+      updates.action_summary = cleanSummary;
+    }
+    void onSave(updates);
+  }
+
   return (
     <div
       className={`rounded-xl border p-3.5 transition space-y-2.5 ${
@@ -1489,16 +1510,23 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 cursor-pointer shrink-0">
-          <input
-            type="checkbox"
-            checked={touch.needs_verification}
-            disabled={saving}
-            onChange={(e) => void onSave({ needs_verification: e.target.checked })}
-            className="rounded border-amber-400 text-amber-600 focus:ring-amber-600"
-          />
-          Needs verification
-        </label>
+        {touch.needs_verification ? (
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              <AlertTriangle className="w-3 h-3" />
+              Needs verification
+            </span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleResolveVerification}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+            >
+              <Check className="w-3 h-3" />
+              Resolve
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {/* Row 2: Result, Error Type, Habit Tag, Action Summary */}
