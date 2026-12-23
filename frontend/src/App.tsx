@@ -6,6 +6,8 @@ import {
   LogOut,
   PlusCircle,
   Settings,
+  SlidersHorizontal,
+  UserCog,
   Users,
 } from "lucide-react";
 import {
@@ -17,8 +19,10 @@ import {
   logout,
 } from "./api";
 import { AnalysisCostsModal } from "./components/AnalysisCostsModal";
+import { AnalysisSettingsModal } from "./components/AnalysisSettingsModal";
 import { ForbiddenScreen, LoginScreen } from "./components/AuthScreens";
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
+import { FencerProfilesModal } from "./components/FencerProfilesModal";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
@@ -60,7 +64,9 @@ export function App() {
   const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(null);
   const [selectedOpponentFencer, setSelectedOpponentFencer] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [costsModalOpen, setCostsModalOpen] = useState(false);
+  const [activeSettingsModal, setActiveSettingsModal] = useState<
+    "costs" | "fencers" | "analysis" | null
+  >(null);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -297,19 +303,43 @@ export function App() {
                 <div
                   role="menu"
                   aria-label="Settings menu"
-                  className="absolute right-0 mt-1.5 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg z-40"
+                  className="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg z-40"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setSettingsOpen(false);
-                      setCostsModalOpen(true);
+                      setActiveSettingsModal("costs");
                     }}
                     className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
                   >
                     <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                     Analysis Costs
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setActiveSettingsModal("fencers");
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
+                  >
+                    <UserCog className="w-3.5 h-3.5 text-sky-600" />
+                    Fencer Profiles
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setActiveSettingsModal("analysis");
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-600" />
+                    Analysis Settings
                   </button>
                 </div>
               ) : null}
@@ -327,8 +357,18 @@ export function App() {
         </div>
       </header>
 
-      {costsModalOpen ? (
-        <AnalysisCostsModal onClose={() => setCostsModalOpen(false)} />
+      {activeSettingsModal === "costs" ? (
+        <AnalysisCostsModal onClose={() => setActiveSettingsModal(null)} />
+      ) : null}
+      {activeSettingsModal === "fencers" ? (
+        <FencerProfilesModal
+          fencers={fencers}
+          onRefreshFencers={refreshFencers}
+          onClose={() => setActiveSettingsModal(null)}
+        />
+      ) : null}
+      {activeSettingsModal === "analysis" ? (
+        <AnalysisSettingsModal onClose={() => setActiveSettingsModal(null)} />
       ) : null}
 
       {/* Main Content */}

@@ -1,5 +1,6 @@
 import type {
   AnalysisJob,
+  AnalysisSettings,
   AuthUser,
   BoutDetail,
   BoutMetadataPayload,
@@ -402,4 +403,35 @@ export async function emailScoutingReport(
 
 export async function getUsageSummary(): Promise<UsageSummary> {
   return apiFetch<UsageSummary>("/api/usage");
+}
+
+export async function updateFencer(
+  fencerId: number,
+  updates: {
+    handedness?: "Right" | "Left";
+    club?: string;
+    age_categories?: string;
+    focus_areas?: string;
+  }
+): Promise<Fencer> {
+  const data = await apiFetch<{ fencer: Fencer }>(`/api/fencers/${fencerId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
+  return data.fencer;
+}
+
+export async function getAnalysisSettings(): Promise<AnalysisSettings> {
+  return apiFetch<AnalysisSettings>("/api/settings/analysis");
+}
+
+export async function updateAnalysisSettings(
+  updates: Partial<AnalysisSettings>
+): Promise<AnalysisSettings> {
+  return apiFetch<AnalysisSettings>("/api/settings/analysis", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
 }

@@ -239,6 +239,9 @@ class FencingRepositoryProtocol(Protocol):
     ) -> list[dict[str, Any]]: ...
     def record_gemini_usage(self, record: dict[str, Any]) -> None: ...
     def get_usage_summary(self, limit: int = 50) -> dict[str, Any]: ...
+    def update_fencer(self, fencer_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+    def get_app_settings(self) -> dict[str, str]: ...
+    def set_app_settings(self, updates: dict[str, Optional[str]]) -> dict[str, str]: ...
 
 
 class SQLiteFencingRepository:
@@ -419,6 +422,12 @@ class SQLiteFencingRepository:
 
                 CREATE INDEX IF NOT EXISTS idx_gemini_usage_created_at
                     ON gemini_usage(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             existing_cols = {
@@ -696,6 +705,29 @@ class SQLiteFencingRepository:
             )
             row = conn.execute("SELECT * FROM fencers WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)
+
+    def update_fencer(self, fencer_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
+        allowed = {"handedness", "club", "age_categories", "focus_areas"}
+        set_clauses: list[str] = []
+        params: list[Any] = []
+        for field_name, val in updates.items():
+            if field_name not in allowed or val is None:
+                continue
+            cleaned = val.strip() if isinstance(val, str) else val
+            set_clauses.append(f"{field_name} = ?")
+            params.append(cleaned)
+        with self._connect() as conn:
+            existing = conn.execute("SELECT * FROM fencers WHERE id = ?", (fencer_id,)).fetchone()
+            if not existing:
+                return None
+            if set_clauses:
+                params.append(fencer_id)
+                conn.execute(
+                    f"UPDATE fencers SET {', '.join(set_clauses)} WHERE id = ?",
+                    params,
+                )
+            row = conn.execute("SELECT * FROM fencers WHERE id = ?", (fencer_id,)).fetchone()
+            return dict(row) if row else None
 
     # --- Opponents ---
 
@@ -2369,3 +2401,31 @@ class SQLiteFencingRepository:
                 for r in rows
             ],
         }
+
+    def get_app_settings(self) -> dict[str, str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+            return {str(r["key"]): str(r["value"]) for r in rows}
+
+    def set_app_settings(self, updates: dict[str, Optional[str]]) -> dict[str, str]:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            for key, val in updates.items():
+                cleaned_key = key.strip()
+                if not cleaned_key:
+                    continue
+                if val is None or val == "":
+                    conn.execute("DELETE FROM app_settings WHERE key = ?", (cleaned_key,))
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO app_settings (key, value, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                        """,
+                        (cleaned_key, str(val), now),
+                    )
+            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+            return {str(r["key"]): str(r["value"]) for r in rows}

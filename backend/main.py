@@ -22,9 +22,11 @@ from backend.auth import (
 from backend.config import Settings
 from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingRepository
 from backend.schemas import (
+    AnalysisSettingsPatchInput,
     BoutMetadataInput,
     BoutMetadataPatchInput,
     FencerCreateInput,
+    FencerPatchInput,
     OpponentCreateInput,
     TouchPatchInput,
 )
@@ -111,6 +113,14 @@ def create_app(
             app_repo.init_db()
             if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
                 app_repo.seed_extra_fencers(app_settings.default_fencers)
+        saved_settings = app_repo.get_app_settings()
+        if saved_settings.get("gemini_video_fps"):
+            try:
+                app_settings.gemini_video_fps = max(0.5, min(4.0, float(saved_settings["gemini_video_fps"])))
+            except ValueError:
+                pass
+        if saved_settings.get("gemini_model") in {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"}:
+            app_settings.gemini_model = saved_settings["gemini_model"]
         pipeline.start()
         try:
             yield
@@ -170,6 +180,19 @@ def create_app(
             focus_areas=payload.focus_areas,
         )
         return {"fencer": fencer}
+
+    @app.patch("/api/fencers/{fencer_id}")
+    async def patch_fencer(
+        fencer_id: int,
+        payload: FencerPatchInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        updates = payload.model_dump(exclude_none=True)
+        updated = current_repo.update_fencer(fencer_id, updates)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Fencer not found.")
+        return {"fencer": updated}
 
     # --- Google Photos Picker Workflow ---
 
@@ -848,6 +871,37 @@ def create_app(
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
     ) -> dict[str, Any]:
         return current_repo.get_usage_summary(limit=50)
+
+    @app.get("/api/settings/analysis")
+    async def get_analysis_settings(
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, Any]:
+        return {
+            "gemini_video_fps": current_settings.gemini_video_fps,
+            "gemini_model": current_settings.gemini_model,
+        }
+
+    @app.patch("/api/settings/analysis")
+    async def patch_analysis_settings(
+        payload: AnalysisSettingsPatchInput,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, Any]:
+        to_save: dict[str, Optional[str]] = {}
+        if payload.gemini_video_fps is not None:
+            current_settings.gemini_video_fps = payload.gemini_video_fps
+            to_save["gemini_video_fps"] = str(payload.gemini_video_fps)
+        if payload.gemini_model is not None:
+            current_settings.gemini_model = payload.gemini_model
+            to_save["gemini_model"] = payload.gemini_model
+        if to_save:
+            current_repo.set_app_settings(to_save)
+        return {
+            "gemini_video_fps": current_settings.gemini_video_fps,
+            "gemini_model": current_settings.gemini_model,
+        }
 
     # --- Opponent Scouting Dossiers ---
 

@@ -358,6 +358,18 @@ class FencerCreateInput(BaseModel):
     focus_areas: str = Field(default="", max_length=2000)
 
 
+class FencerPatchInput(BaseModel):
+    handedness: Optional[Literal["Right", "Left"]] = None
+    club: Optional[str] = Field(default=None, max_length=120)
+    age_categories: Optional[str] = Field(default=None, max_length=120)
+    focus_areas: Optional[str] = Field(default=None, max_length=2000)
+
+
+class AnalysisSettingsPatchInput(BaseModel):
+    gemini_video_fps: Optional[float] = Field(default=None, ge=0.5, le=4.0)
+    gemini_model: Optional[Literal["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"]] = None
+
+
 class OpponentCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     handedness: Literal["Right", "Left"] = "Right"

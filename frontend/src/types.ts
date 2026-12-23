@@ -490,6 +490,11 @@ export interface UsageSummary {
   recent_calls: UsageCallRecord[];
 }
 
+export interface AnalysisSettings {
+  gemini_video_fps: number;
+  gemini_model: "gemini-4-hydrogen" | "gemini-4-neon" | "gemini-4-carbon";
+}
+
 export function sortOpponentsByLastName<T extends { name: string }>(list: T[]): T[] {
   return [...list].sort((a, b) => {
     const pa = parseOpponentName(a.name);
