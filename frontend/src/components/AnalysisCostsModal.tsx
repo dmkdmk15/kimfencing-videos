@@ -60,16 +60,100 @@ function formatShortTimestamp(iso: string): string {
   }
 }
 
-function formatModelBadge(call: UsageCallRecord): string {
-  const shortModel = call.model.replace(/^gemini-/, "");
-  const extras: string[] = [];
-  if (call.mode === "agentic") {
-    extras.push("agentic");
-  } else if (call.fps) {
-    extras.push(`${call.fps}fps`);
+interface IntegratedUsageRow {
+  key: string;
+  created_at: string;
+  primary_call_type: string;
+  label: string;
+  model: string;
+  mode: string | null;
+  fps: number | null;
+  clips: number | null;
+  input_tokens: number;
+  thought_tokens: number;
+  tool_use_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  breakdown: string | null;
+}
+
+function groupUsageCalls(calls: UsageCallRecord[]): IntegratedUsageRow[] {
+  const rows: IntegratedUsageRow[] = [];
+  let i = 0;
+  while (i < calls.length) {
+    const cur = calls[i];
+    const next = i + 1 < calls.length ? calls[i + 1] : null;
+    const sameLabel =
+      next !== null &&
+      cur.label.trim().length > 0 &&
+      cur.label.trim().toLowerCase() === next.label.trim().toLowerCase();
+    const curMs = Date.parse(cur.created_at);
+    const nextMs = next ? Date.parse(next.created_at) : NaN;
+    const withinWindow =
+      !Number.isNaN(curMs) && !Number.isNaN(nextMs) && Math.abs(curMs - nextMs) <= 10 * 60 * 1000;
+
+    if (
+      next &&
+      sameLabel &&
+      withinWindow &&
+      cur.call_type === "scouting_report" &&
+      (next.call_type === "bout_analysis" || next.call_type === "bout_report_refresh")
+    ) {
+      const primaryLabel = next.call_type === "bout_analysis" ? "Bout" : "Refresh";
+      rows.push({
+        key: `${next.id}-${cur.id}`,
+        created_at: cur.created_at,
+        primary_call_type: next.call_type,
+        label: next.label,
+        model: next.model || cur.model,
+        mode: next.mode,
+        fps: next.fps,
+        clips: next.clips,
+        input_tokens: next.input_tokens + cur.input_tokens,
+        thought_tokens: next.thought_tokens + cur.thought_tokens,
+        tool_use_tokens: next.tool_use_tokens + cur.tool_use_tokens,
+        output_tokens: next.output_tokens + cur.output_tokens,
+        total_tokens: next.total_tokens + cur.total_tokens,
+        estimated_cost_usd: next.estimated_cost_usd + cur.estimated_cost_usd,
+        breakdown: `${primaryLabel} ${formatUsd(next.estimated_cost_usd)} + Scouting ${formatUsd(cur.estimated_cost_usd)}`,
+      });
+      i += 2;
+      continue;
+    }
+
+    rows.push({
+      key: String(cur.id),
+      created_at: cur.created_at,
+      primary_call_type: cur.call_type,
+      label: cur.label,
+      model: cur.model,
+      mode: cur.mode,
+      fps: cur.fps,
+      clips: cur.clips,
+      input_tokens: cur.input_tokens,
+      thought_tokens: cur.thought_tokens,
+      tool_use_tokens: cur.tool_use_tokens,
+      output_tokens: cur.output_tokens,
+      total_tokens: cur.total_tokens,
+      estimated_cost_usd: cur.estimated_cost_usd,
+      breakdown: null,
+    });
+    i += 1;
   }
-  if (call.clips && call.clips > 1) {
-    extras.push(`${call.clips} clips`);
+  return rows;
+}
+
+function formatModelBadge(row: IntegratedUsageRow): string {
+  const shortModel = row.model.replace(/^gemini-/, "");
+  const extras: string[] = [];
+  if (row.mode === "agentic") {
+    extras.push("agentic");
+  } else if (row.fps) {
+    extras.push(`${row.fps}fps`);
+  }
+  if (row.clips && row.clips > 1) {
+    extras.push(`${row.clips} clips`);
   }
   return extras.length > 0 ? `${shortModel} · ${extras.join(" · ")}` : shortModel;
 }
@@ -103,6 +187,8 @@ export function AnalysisCostsModal({ onClose }: AnalysisCostsModalProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  const integratedRows = summary ? groupUsageCalls(summary.recent_calls) : [];
 
   return (
     <div
@@ -191,23 +277,23 @@ export function AnalysisCostsModal({ onClose }: AnalysisCostsModalProps) {
                 ))}
               </div>
 
-              {/* Recent Calls List */}
+              {/* Recent Activity List */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Recent Calls
+                  Recent Analyses
                 </h3>
-                {summary.recent_calls.length === 0 ? (
+                {integratedRows.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
                     No tracked Gemini calls yet. Costs will appear here automatically as new bouts
                     are analyzed.
                   </div>
                 ) : (
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
-                    {summary.recent_calls.map((call) => {
-                      const badge = formatCallType(call.call_type);
+                    {integratedRows.map((row) => {
+                      const badge = formatCallType(row.primary_call_type);
                       return (
                         <li
-                          key={call.id}
+                          key={row.key}
                           className="px-3.5 py-2.5 bg-white flex items-start justify-between gap-3"
                         >
                           <div className="min-w-0 space-y-1">
@@ -218,19 +304,24 @@ export function AnalysisCostsModal({ onClose }: AnalysisCostsModalProps) {
                                 {badge.label}
                               </span>
                               <span className="text-xs font-semibold text-slate-900 truncate">
-                                {call.label || "Untitled"}
+                                {row.label || "Untitled"}
                               </span>
                             </div>
                             <p className="font-mono text-[10px] text-slate-500 tabular-nums">
-                              {formatShortTimestamp(call.created_at)} · {formatModelBadge(call)} ·{" "}
-                              {formatTokens(call.total_tokens)} tok (in{" "}
-                              {formatTokens(call.input_tokens + call.tool_use_tokens)} / thk{" "}
-                              {formatTokens(call.thought_tokens)} / out{" "}
-                              {formatTokens(call.output_tokens)})
+                              {formatShortTimestamp(row.created_at)} · {formatModelBadge(row)} ·{" "}
+                              {formatTokens(row.total_tokens)} tok (in{" "}
+                              {formatTokens(row.input_tokens + row.tool_use_tokens)} / thk{" "}
+                              {formatTokens(row.thought_tokens)} / out{" "}
+                              {formatTokens(row.output_tokens)})
                             </p>
+                            {row.breakdown ? (
+                              <p className="text-[10px] text-slate-400 tabular-nums">
+                                {row.breakdown}
+                              </p>
+                            ) : null}
                           </div>
                           <span className="font-mono text-xs font-bold text-slate-900 tabular-nums shrink-0 pt-0.5">
-                            {formatUsd(call.estimated_cost_usd)}
+                            {formatUsd(row.estimated_cost_usd)}
                           </span>
                         </li>
                       );
