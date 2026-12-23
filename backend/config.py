@@ -88,6 +88,7 @@ class Settings:
     database_path: Path
     temp_storage_dir: Path
     session_secret_key: str
+    gemini_video_mode: str = "static"
     default_fencers: list[str] = field(default_factory=list)
     session_ttl_seconds: int = 60 * 60 * 24 * 90  # 90 days
     oauth_state_ttl_seconds: int = 600
@@ -137,6 +138,9 @@ class Settings:
         except ValueError:
             gemini_video_fps = 2.0
 
+        raw_mode = os.environ.get("GEMINI_VIDEO_MODE", "static").strip().lower()
+        gemini_video_mode = raw_mode if raw_mode in {"static", "agentic", "auto"} else "static"
+
         gemini_model = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
 
         cookie_secure_env = os.environ.get("COOKIE_SECURE", "").strip().lower()
@@ -157,6 +161,7 @@ class Settings:
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
             gemini_model=gemini_model,
             gemini_video_fps=gemini_video_fps,
+            gemini_video_mode=gemini_video_mode,
             database_url=db_url,
             database_path=db_path,
             temp_storage_dir=temp_storage_dir,

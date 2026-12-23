@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,6 +20,34 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 TRANSIENT_RETRY_DELAYS = (10.0, 25.0, 45.0)
+
+
+def _log_interaction_usage(label: str, interaction: Any, **context: Any) -> None:
+    """Log Gemini interaction token usage (input, thought, tool_use, output, total)."""
+    usage = getattr(interaction, "usage", None)
+    if usage is None:
+        return
+
+    def _get(field: str) -> Any:
+        if isinstance(usage, dict):
+            return usage.get(field)
+        return getattr(usage, field, None)
+
+    parts: list[str] = []
+    for key, short in (
+        ("total_input_tokens", "input"),
+        ("total_thought_tokens", "thought"),
+        ("total_tool_use_tokens", "tool_use"),
+        ("total_output_tokens", "output"),
+        ("total_tokens", "total"),
+    ):
+        val = _get(key)
+        if val is not None:
+            parts.append(f"{short}={val}")
+    if not parts:
+        return
+    ctx = ", ".join(f"{k}={v}" for k, v in context.items() if v is not None)
+    logger.info("Gemini usage [%s | %s]: %s", label, ctx, ", ".join(parts))
 
 
 def _is_transient_gemini_error(exc: Exception) -> bool:
@@ -351,6 +380,17 @@ class GeminiFencingService:
 
             uploaded_files = [f for f in uploaded_slots if f is not None]
 
+            cfg_mode = (getattr(self.settings, "gemini_video_mode", "static") or "static").strip().lower()
+            is_pool_bout = bool(
+                re.search(r"\bpools?\b", str(metadata.get("tournament_event") or ""), re.IGNORECASE)
+            )
+            if cfg_mode == "agentic":
+                video_mode = "agentic"
+            elif cfg_mode == "auto":
+                video_mode = "agentic" if (total > 1 or not is_pool_bout) else "static"
+            else:
+                video_mode = "static"
+
             input_parts: list[dict[str, Any]] = []
             for idx, (clip_path, remote_file) in enumerate(zip(clip_paths, uploaded_files), start=1):
                 input_parts.append(
@@ -359,17 +399,19 @@ class GeminiFencingService:
                         "text": f"Clip {idx} of {total} ({clip_path.name}) in chronological order:",
                     }
                 )
-                input_parts.append(
-                    {
-                        "type": "video",
-                        "uri": remote_file.uri,
-                        "mime_type": getattr(remote_file, "mime_type", None) or "video/mp4",
-                        "processing": {
-                            "type": "static",
-                            "fps": self.settings.gemini_video_fps,
-                        },
+                video_part: dict[str, Any] = {
+                    "type": "video",
+                    "uri": remote_file.uri,
+                    "mime_type": getattr(remote_file, "mime_type", None) or "video/mp4",
+                }
+                if video_mode == "agentic":
+                    video_part["processing"] = "agentic"
+                else:
+                    video_part["processing"] = {
+                        "type": "static",
+                        "fps": self.settings.gemini_video_fps,
                     }
-                )
+                input_parts.append(video_part)
 
             focus_context = ""
             if fencer_profile and fencer_profile.get("focus_areas"):
@@ -409,19 +451,44 @@ class GeminiFencingService:
             )
 
             if on_status:
-                on_status(f"Analyzing {total} clip(s)...")
+                mode_label = "agentic" if video_mode == "agentic" else f"{self.settings.gemini_video_fps:g}fps"
+                on_status(f"Analyzing {total} clip(s) ({mode_label})...")
+
+            bout_label = f"{metadata.get('fencer_name', '')} vs. {metadata.get('opponent_name', '')}".strip()
 
             def _run_and_parse_bout() -> BoutAnalysisOutput:
-                interaction = client.interactions.create(
-                    model=self.settings.gemini_model,
-                    system_instruction=self.build_bout_system_prompt(metadata=metadata),
-                    input=input_parts,
-                    response_format={
+                create_kwargs: dict[str, Any] = {
+                    "model": self.settings.gemini_model,
+                    "system_instruction": self.build_bout_system_prompt(metadata=metadata),
+                    "input": input_parts,
+                    "response_format": {
                         "type": "text",
                         "mime_type": "application/json",
                         "schema": BOUT_ANALYSIS_JSON_SCHEMA,
                     },
-                    generation_config={"max_output_tokens": 65536},
+                    "generation_config": {"max_output_tokens": 65536},
+                }
+                if video_mode == "agentic":
+                    create_kwargs["background"] = True
+                interaction = client.interactions.create(**create_kwargs)
+                if video_mode == "agentic":
+                    deadline = time.monotonic() + 1800.0
+                    while getattr(interaction, "status", None) == "in_progress":
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("Timed out waiting for Gemini agentic video analysis.")
+                        time.sleep(5.0)
+                        interaction = client.interactions.get(interaction.id)
+                    final_status = getattr(interaction, "status", None)
+                    if final_status in ("failed", "cancelled"):
+                        raise RuntimeError(f"Gemini agentic video analysis ended with status={final_status}.")
+                _log_interaction_usage(
+                    "bout_analysis",
+                    interaction,
+                    model=self.settings.gemini_model,
+                    mode=video_mode,
+                    fps=self.settings.gemini_video_fps if video_mode == "static" else None,
+                    clips=total,
+                    bout=bout_label,
                 )
                 output_text = getattr(interaction, "output_text", None)
                 if not output_text:
@@ -560,6 +627,13 @@ class GeminiFencingService:
                 },
                 generation_config={"max_output_tokens": 32768},
             )
+            _log_interaction_usage(
+                "scouting_report",
+                interaction,
+                model=self.settings.gemini_model,
+                fencer=fencer_label or None,
+                opponent=opponent.get("name"),
+            )
             output_text = getattr(interaction, "output_text", None)
             if not output_text:
                 raise RuntimeError("Gemini returned an empty response for scouting report synthesis.")
@@ -651,6 +725,12 @@ class GeminiFencingService:
             ),
             label="bout report update",
             on_status=on_status,
+        )
+        _log_interaction_usage(
+            "bout_report_refresh",
+            interaction,
+            model=self.settings.gemini_model,
+            bout=f"{bout['fencer_name']} vs. {bout['opponent_name']}",
         )
         output_text = getattr(interaction, "output_text", None)
         if not output_text:
