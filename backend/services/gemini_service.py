@@ -21,33 +21,110 @@ T = TypeVar("T")
 
 TRANSIENT_RETRY_DELAYS = (10.0, 25.0, 45.0)
 
+# Published Gemini API paid-tier pricing per 1M tokens: (input_usd, output_including_thinking_usd)
+MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-helium": (1.50, 7.50),
+    "gemini-4-neon": (3.00, 15.00),
+    "gemini-4-carbon": (4.00, 20.00),
+    "gemini-3.8-flash": (0.75, 3.75),
+}
 
-def _log_interaction_usage(label: str, interaction: Any, **context: Any) -> None:
-    """Log Gemini interaction token usage (input, thought, tool_use, output, total)."""
+
+def estimate_gemini_cost_usd(
+    model: str,
+    input_tokens: int,
+    tool_use_tokens: int,
+    thought_tokens: int,
+    output_tokens: int,
+) -> float:
+    model_key = (model or "").strip().lower()
+    input_rate, output_rate = MODEL_PRICING_PER_1M.get(model_key, (1.50, 7.50))
+    cost = (
+        (max(0, input_tokens) + max(0, tool_use_tokens)) * input_rate
+        + (max(0, thought_tokens) + max(0, output_tokens)) * output_rate
+    ) / 1_000_000.0
+    return round(cost, 6)
+
+
+def _log_interaction_usage(
+    label: str,
+    interaction: Any,
+    on_usage: Optional[Callable[[dict[str, Any]], None]] = None,
+    **context: Any,
+) -> None:
+    """Log and optionally persist Gemini interaction token usage & estimated USD cost."""
     usage = getattr(interaction, "usage", None)
     if usage is None:
         return
 
-    def _get(field: str) -> Any:
-        if isinstance(usage, dict):
-            return usage.get(field)
-        return getattr(usage, field, None)
+    def _get_int(field: str) -> int:
+        raw = usage.get(field) if isinstance(usage, dict) else getattr(usage, field, None)
+        try:
+            return int(raw) if raw is not None else 0
+        except (TypeError, ValueError):
+            return 0
 
-    parts: list[str] = []
-    for key, short in (
-        ("total_input_tokens", "input"),
-        ("total_thought_tokens", "thought"),
-        ("total_tool_use_tokens", "tool_use"),
-        ("total_output_tokens", "output"),
-        ("total_tokens", "total"),
-    ):
-        val = _get(key)
-        if val is not None:
-            parts.append(f"{short}={val}")
-    if not parts:
+    input_tokens = _get_int("total_input_tokens")
+    thought_tokens = _get_int("total_thought_tokens")
+    tool_use_tokens = _get_int("total_tool_use_tokens")
+    output_tokens = _get_int("total_output_tokens")
+    total_tokens = _get_int("total_tokens") or (
+        input_tokens + thought_tokens + tool_use_tokens + output_tokens
+    )
+    if total_tokens <= 0:
         return
+
+    model_name = str(context.get("model") or "")
+    est_cost = estimate_gemini_cost_usd(
+        model=model_name,
+        input_tokens=input_tokens,
+        tool_use_tokens=tool_use_tokens,
+        thought_tokens=thought_tokens,
+        output_tokens=output_tokens,
+    )
+
     ctx = ", ".join(f"{k}={v}" for k, v in context.items() if v is not None)
-    logger.info("Gemini usage [%s | %s]: %s", label, ctx, ", ".join(parts))
+    logger.info(
+        "Gemini usage [%s | %s]: input=%d, thought=%d, tool_use=%d, output=%d, total=%d, est_cost=$%.4f",
+        label,
+        ctx,
+        input_tokens,
+        thought_tokens,
+        tool_use_tokens,
+        output_tokens,
+        total_tokens,
+        est_cost,
+    )
+
+    if on_usage is not None:
+        display_label = str(
+            context.get("bout")
+            or (
+                f"{context['fencer']} vs. {context['opponent']}"
+                if context.get("fencer") and context.get("opponent")
+                else context.get("opponent") or ""
+            )
+        ).strip()
+        try:
+            on_usage(
+                {
+                    "call_type": label,
+                    "model": model_name,
+                    "mode": context.get("mode"),
+                    "fps": context.get("fps"),
+                    "clips": context.get("clips"),
+                    "label": display_label,
+                    "input_tokens": input_tokens,
+                    "thought_tokens": thought_tokens,
+                    "tool_use_tokens": tool_use_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                    "estimated_cost_usd": est_cost,
+                }
+            )
+        except Exception:
+            logger.warning("Failed to persist Gemini usage record", exc_info=True)
 
 
 def _is_transient_gemini_error(exc: Exception) -> bool:
@@ -170,10 +247,12 @@ class GeminiFencingService:
         settings: Settings,
         client: Optional[Any] = None,
         file_poll_interval: float = 3.0,
+        on_usage: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> None:
         self.settings = settings
         self._client = client
         self.file_poll_interval = file_poll_interval
+        self._on_usage = on_usage
 
     def _get_client(self) -> Any:
         if self._client is not None:
@@ -484,6 +563,7 @@ class GeminiFencingService:
                 _log_interaction_usage(
                     "bout_analysis",
                     interaction,
+                    on_usage=self._on_usage,
                     model=self.settings.gemini_model,
                     mode=video_mode,
                     fps=self.settings.gemini_video_fps if video_mode == "static" else None,
@@ -630,6 +710,7 @@ class GeminiFencingService:
             _log_interaction_usage(
                 "scouting_report",
                 interaction,
+                on_usage=self._on_usage,
                 model=self.settings.gemini_model,
                 fencer=fencer_label or None,
                 opponent=opponent.get("name"),
@@ -729,6 +810,7 @@ class GeminiFencingService:
         _log_interaction_usage(
             "bout_report_refresh",
             interaction,
+            on_usage=self._on_usage,
             model=self.settings.gemini_model,
             bout=f"{bout['fencer_name']} vs. {bout['opponent_name']}",
         )

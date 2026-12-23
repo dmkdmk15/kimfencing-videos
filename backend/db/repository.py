@@ -237,6 +237,8 @@ class FencingRepositoryProtocol(Protocol):
     def list_bouts_for_opponent(
         self, opponent_id: int, fencer_name: Optional[str] = None
     ) -> list[dict[str, Any]]: ...
+    def record_gemini_usage(self, record: dict[str, Any]) -> None: ...
+    def get_usage_summary(self, limit: int = 50) -> dict[str, Any]: ...
 
 
 class SQLiteFencingRepository:
@@ -397,6 +399,26 @@ class SQLiteFencingRepository:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_touches_bout ON touches(bout_id, touch_order);
+
+                CREATE TABLE IF NOT EXISTS gemini_usage (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    call_type TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    mode TEXT,
+                    fps REAL,
+                    clips INTEGER,
+                    label TEXT NOT NULL DEFAULT '',
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    thought_tokens INTEGER NOT NULL DEFAULT 0,
+                    tool_use_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_tokens INTEGER NOT NULL DEFAULT 0,
+                    estimated_cost_usd REAL NOT NULL DEFAULT 0.0
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_gemini_usage_created_at
+                    ON gemini_usage(created_at DESC);
                 """
             )
             existing_cols = {
@@ -2254,4 +2276,96 @@ class SQLiteFencingRepository:
             "phase_stats": phase_stats,
             "momentum_stats": momentum_stats,
             "bouts": bouts,
+        }
+
+    def record_gemini_usage(self, record: dict[str, Any]) -> None:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO gemini_usage (
+                    created_at, call_type, model, mode, fps, clips, label,
+                    input_tokens, thought_tokens, tool_use_tokens,
+                    output_tokens, total_tokens, estimated_cost_usd
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now,
+                    str(record.get("call_type") or "bout_analysis"),
+                    str(record.get("model") or ""),
+                    record.get("mode"),
+                    record.get("fps"),
+                    record.get("clips"),
+                    str(record.get("label") or ""),
+                    int(record.get("input_tokens") or 0),
+                    int(record.get("thought_tokens") or 0),
+                    int(record.get("tool_use_tokens") or 0),
+                    int(record.get("output_tokens") or 0),
+                    int(record.get("total_tokens") or 0),
+                    float(record.get("estimated_cost_usd") or 0.0),
+                ),
+            )
+
+    def get_usage_summary(self, limit: int = 50) -> dict[str, Any]:
+        today_prefix = datetime.now(timezone.utc).date().isoformat()
+        month_prefix = today_prefix[:7]
+
+        def _agg(conn: sqlite3.Connection, where_sql: str = "", params: tuple[Any, ...] = ()) -> dict[str, Any]:
+            row = conn.execute(
+                f"""
+                SELECT
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                    COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd
+                FROM gemini_usage
+                {where_sql}
+                """,
+                params,
+            ).fetchone()
+            return {
+                "calls": int(row["calls"]) if row else 0,
+                "total_tokens": int(row["total_tokens"]) if row else 0,
+                "estimated_cost_usd": round(float(row["estimated_cost_usd"]), 4) if row else 0.0,
+            }
+
+        with self._connect() as conn:
+            today = _agg(conn, "WHERE created_at LIKE ?", (f"{today_prefix}%",))
+            this_month = _agg(conn, "WHERE created_at LIKE ?", (f"{month_prefix}%",))
+            all_time = _agg(conn)
+            rows = conn.execute(
+                """
+                SELECT id, created_at, call_type, model, mode, fps, clips, label,
+                       input_tokens, thought_tokens, tool_use_tokens,
+                       output_tokens, total_tokens, estimated_cost_usd
+                FROM gemini_usage
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (max(1, min(limit, 200)),),
+            ).fetchall()
+
+        return {
+            "today": today,
+            "this_month": this_month,
+            "all_time": all_time,
+            "recent_calls": [
+                {
+                    "id": r["id"],
+                    "created_at": r["created_at"],
+                    "call_type": r["call_type"],
+                    "model": r["model"],
+                    "mode": r["mode"],
+                    "fps": r["fps"],
+                    "clips": r["clips"],
+                    "label": r["label"],
+                    "input_tokens": r["input_tokens"],
+                    "thought_tokens": r["thought_tokens"],
+                    "tool_use_tokens": r["tool_use_tokens"],
+                    "output_tokens": r["output_tokens"],
+                    "total_tokens": r["total_tokens"],
+                    "estimated_cost_usd": round(float(r["estimated_cost_usd"]), 4),
+                }
+                for r in rows
+            ],
         }

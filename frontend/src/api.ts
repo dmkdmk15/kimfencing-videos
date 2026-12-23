@@ -11,6 +11,7 @@ import type {
   PickerPollResponse,
   PickerSessionResponse,
   TouchRecord,
+  UsageSummary,
 } from "./types";
 
 export class ApiError extends Error {
@@ -397,4 +398,8 @@ export async function emailScoutingReport(
     `/api/opponents/${opponentId}/email${qs}`,
     { method: "POST" }
   );
+}
+
+export async function getUsageSummary(): Promise<UsageSummary> {
+  return apiFetch<UsageSummary>("/api/usage");
 }

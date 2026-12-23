@@ -73,7 +73,11 @@ def create_app(
     app_repo: FencingRepositoryProtocol = repo or SQLiteFencingRepository(app_settings.database_path)
     app_http: HttpTransportProtocol = http_client or Urllib3HttpTransport()
     picker_client = PhotosPickerClient(app_http)
-    gemini_service = GeminiFencingService(app_settings, client=gemini_client)
+    gemini_service = GeminiFencingService(
+        app_settings,
+        client=gemini_client,
+        on_usage=app_repo.record_gemini_usage,
+    )
     gcs_sync = None
     if app_settings.gcs_bucket and isinstance(app_repo, SQLiteFencingRepository):
         from backend.db.gcs_sync import GcsSqliteSync
@@ -837,6 +841,13 @@ def create_app(
             bout_outcome=bout_outcome,
         )
         return metrics
+
+    @app.get("/api/usage")
+    async def get_usage(
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        return current_repo.get_usage_summary(limit=50)
 
     # --- Opponent Scouting Dossiers ---
 

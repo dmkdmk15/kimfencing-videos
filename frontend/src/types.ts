@@ -460,6 +460,36 @@ export function parseOpponentName(fullName: string): {
   return { last, firstMiddle, display: `${last}, ${firstMiddle}` };
 }
 
+export interface UsageTotals {
+  calls: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface UsageCallRecord {
+  id: number;
+  created_at: string;
+  call_type: string;
+  model: string;
+  mode: string | null;
+  fps: number | null;
+  clips: number | null;
+  label: string;
+  input_tokens: number;
+  thought_tokens: number;
+  tool_use_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface UsageSummary {
+  today: UsageTotals;
+  this_month: UsageTotals;
+  all_time: UsageTotals;
+  recent_calls: UsageCallRecord[];
+}
+
 export function sortOpponentsByLastName<T extends { name: string }>(list: T[]): T[] {
   return [...list].sort((a, b) => {
     const pa = parseOpponentName(a.name);
