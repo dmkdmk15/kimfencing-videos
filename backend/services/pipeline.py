@@ -11,6 +11,7 @@ from backend.db.repository import FencingRepositoryProtocol
 from backend.services.compressor import compress_video_clip
 from backend.services.gemini_service import GeminiFencingService
 from backend.services.photos_picker import PhotosPickerClient, sanitize_filename
+from backend.services.score_reconciler import reconcile_bout_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -407,6 +408,7 @@ class TwoStagePipeline:
                     fencer_profile=fencer_profile,
                     on_status=lambda msg: _update_status_detail("analyzing", msg),
                 )
+                analysis = reconcile_bout_analysis(analysis, metadata)
 
                 if job_id in self._cancelled_job_ids:
                     return

@@ -771,6 +771,7 @@ export function BoutLibraryTab({
                   fencerName={boutDetail.fencer_name}
                   opponentName={boutDetail.opponent_name}
                   touches={boutDetail.touches}
+                  finalScore={boutDetail.final_score}
                 />
               ) : null}
 

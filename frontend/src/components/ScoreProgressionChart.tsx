@@ -5,6 +5,7 @@ interface ScoreProgressionChartProps {
   fencerName: string;
   opponentName: string;
   touches: TouchRecord[];
+  finalScore?: string | null;
 }
 
 interface ScoreGap {
@@ -38,6 +39,7 @@ export function ScoreProgressionChart({
   fencerName,
   opponentName,
   touches,
+  finalScore,
 }: ScoreProgressionChartProps) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
@@ -195,6 +197,14 @@ export function ScoreProgressionChart({
   const activePoint =
     selectedIdx !== null && selectedIdx >= 0 && selectedIdx < points.length
       ? points[selectedIdx]
+      : null;
+
+  const lastPoint = points[points.length - 1];
+  const expectedFinal = parseScoreBefore((finalScore || "").split(";")[0]);
+  const scoreMismatchNote =
+    expectedFinal &&
+    (expectedFinal[0] !== lastPoint.forScore || expectedFinal[1] !== lastPoint.againstScore)
+      ? `Final score is ${expectedFinal[0]}-${expectedFinal[1]}, while logged touches account for ${lastPoint.forScore}-${lastPoint.againstScore}.`
       : null;
 
   const colWidth = plotW / totalSteps;
@@ -450,6 +460,11 @@ export function ScoreProgressionChart({
           </div>
         </div>
       )}
+      {scoreMismatchNote ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] font-medium text-amber-900">
+          {scoreMismatchNote} Check flagged touches below for any missed or unfilmed point.
+        </div>
+      ) : null}
     </div>
   );
 }
