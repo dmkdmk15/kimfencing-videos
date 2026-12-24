@@ -89,15 +89,15 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
 
   return (
     <div className="space-y-5">
-      {/* Filter Bar */}
-      <section className="bg-white border border-strip-hairline rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+      {/* Docked Filter Bar */}
+      <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2.5 bg-slate-50/95 border-b border-slate-200 shadow-sm space-y-2">
         {/* Row 1: Fencer, Opponent Handedness, Bout Type, Bout Outcome */}
         <div className="flex flex-col lg:flex-row lg:items-center gap-2">
           <div className="grid grid-cols-12 sm:flex items-center gap-2">
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
-              className="col-span-5 grid grid-flow-col auto-cols-fr gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+              className="col-span-5 grid grid-flow-col auto-cols-fr gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
             >
               {fencerOptions.map((opt) => (
                 <button
@@ -120,7 +120,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               ))}
             </div>
 
-            <div className="col-span-7 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100">
+            <div className="col-span-7 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70">
               {(
                 [
                   { value: "all", label: "All" },
@@ -132,7 +132,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                   key={opt.value}
                   type="button"
                   onClick={() => setOpponentHandedness(opt.value)}
-                  className={`h-full px-1 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  className={`h-full px-1 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     opponentHandedness === opt.value
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -148,7 +148,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             <div
               role="radiogroup"
               aria-label="Filter by bout type"
-              className="col-span-6 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+              className="col-span-6 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
             >
               {(
                 [
@@ -163,7 +163,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                   role="radio"
                   aria-checked={boutType === opt.value}
                   onClick={() => setBoutType(opt.value)}
-                  className={`h-full px-1.5 sm:px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  className={`h-full px-1.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     boutType === opt.value
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -177,7 +177,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             <div
               role="radiogroup"
               aria-label="Filter by bout outcome"
-              className="col-span-6 grid grid-cols-3 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+              className="col-span-6 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
             >
               {(
                 [
@@ -192,7 +192,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                   role="radio"
                   aria-checked={boutOutcome === opt.value}
                   onClick={() => setBoutOutcome(opt.value)}
-                  className={`h-full px-1 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  className={`h-full px-1 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     boutOutcome === opt.value
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -206,8 +206,8 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
         </div>
 
         {/* Row 2: Cohesive Time Period + Tournament Scope */}
-        <div className="flex flex-col md:flex-row md:items-center gap-2 pt-2.5 border-t border-slate-100">
-          <div className="grid grid-cols-5 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100 shrink-0">
+        <div className="flex flex-col md:flex-row md:items-center gap-2 pt-2 border-t border-slate-200/70">
+          <div className="grid grid-cols-5 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70 shrink-0">
             {TIMEFRAMES.map((tf) => {
               const isActive = !selectedTournament && timeframe === tf.value;
               return (
@@ -218,7 +218,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     setSelectedTournament("");
                     setTimeframe(tf.value);
                   }}
-                  className={`h-full px-1.5 sm:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  className={`h-full px-1.5 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     isActive
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -248,10 +248,10 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     timeframe === "recent" && val === mostRecentTournament ? "" : val
                   );
                 }}
-                className={`h-[42px] w-full md:max-w-xs rounded-xl border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
+                className={`h-[36px] w-full md:max-w-xs rounded-lg border px-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
                   selectedTournament
-                    ? "border-sky-300 bg-sky-50/60 text-sky-900"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
+                    ? "border-sky-300 bg-sky-50 text-sky-900"
+                    : "border-slate-200 bg-white text-slate-700"
                 }`}
               >
                 {timeframe !== "recent" ? (
