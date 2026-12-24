@@ -3,6 +3,7 @@ import {
   BarChart3,
   DollarSign,
   Film,
+  Home,
   LogOut,
   PlusCircle,
   Settings,
@@ -25,13 +26,14 @@ import { ForbiddenScreen, LoadingScreen, LoginScreen } from "./components/AuthSc
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
 import { FencerProfilesModal } from "./components/FencerProfilesModal";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
+import { HomeTab } from "./components/HomeTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
 import type { AnalysisJob, AuthUser, Fencer, OpponentSummary, PublicAppConfig } from "./types";
 
-type ActiveTab = "submit" | "library" | "dashboard" | "dossiers";
+type ActiveTab = "home" | "submit" | "library" | "dashboard" | "dossiers";
 
-const VALID_TABS: readonly ActiveTab[] = ["library", "dossiers", "dashboard", "submit"];
+const VALID_TABS: readonly ActiveTab[] = ["home", "library", "dossiers", "dashboard", "submit"];
 const ACTIVE_TAB_STORAGE_KEY = "kf_active_tab";
 
 function isActiveTab(value: string | null | undefined): value is ActiveTab {
@@ -49,7 +51,7 @@ function getInitialActiveTab(): ActiveTab {
       // ignore storage errors
     }
   }
-  return "library";
+  return "home";
 }
 
 export function App() {
@@ -266,15 +268,16 @@ export function App() {
   }
 
   const tabs: { id: ActiveTab; label: string; shortLabel: string; icon: typeof PlusCircle }[] = [
+    { id: "home", label: "Home", shortLabel: "Home", icon: Home },
     { id: "library", label: "Bout Library", shortLabel: "Bouts", icon: Film },
     { id: "dossiers", label: "Scouting Reports", shortLabel: "Scouting", icon: Users },
     { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
-    { id: "submit", label: "Video Upload", shortLabel: "Upload", icon: PlusCircle },
+    { id: "submit", label: "Add Bout Videos", shortLabel: "Add", icon: PlusCircle },
   ];
 
   return (
     <div className="min-h-screen bg-strip-bg pb-24 md:pb-10">
-      {/* Top Bar — Clean 4-Tab Selector */}
+      {/* Top Bar — Clean 5-Tab Selector */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-strip-hairline">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Desktop Tab Switcher */}
@@ -307,7 +310,9 @@ export function App() {
 
           {/* Mobile active tab title */}
           <span className="md:hidden text-sm font-semibold text-slate-900">
-            {tabs.find((t) => t.id === activeTab)?.label}
+            {activeTab === "home"
+              ? appConfig.app_name
+              : tabs.find((t) => t.id === activeTab)?.label}
           </span>
 
           {/* Signed-in email, Settings menu & Logout */}
@@ -410,6 +415,16 @@ export function App() {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
+        {activeTab === "home" ? (
+          <HomeTab
+            fencers={fencers}
+            opponents={opponents}
+            jobs={jobs}
+            onNavigateTab={setActiveTab}
+            onOpenOpponent={handleOpenOpponent}
+          />
+        ) : null}
+
         <div className={activeTab === "submit" ? "" : "hidden"}>
           <SubmitQueueTab
             fencers={fencers}
@@ -460,7 +475,7 @@ export function App() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-strip-hairline grid grid-cols-4 px-1 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-strip-hairline grid grid-cols-5 px-1 py-1.5"
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -470,14 +485,14 @@ export function App() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] sm:text-[11px] font-semibold transition ${
                 isActive ? "text-slate-900 bg-slate-100" : "text-slate-500"
               }`}
             >
               <Icon className="w-4 h-4" />
               <span>{tab.shortLabel}</span>
               {tab.id === "submit" && activeJobsCount > 0 ? (
-                <span className="absolute top-1.5 right-4 font-mono text-[10px] bg-sky-700 text-white px-1.5 rounded-full">
+                <span className="absolute top-1 right-2.5 font-mono text-[10px] bg-sky-700 text-white px-1.5 rounded-full">
                   {activeJobsCount}
                 </span>
               ) : null}
