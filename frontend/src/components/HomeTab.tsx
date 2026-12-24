@@ -296,7 +296,7 @@ export function HomeTab({
             <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight tabular-nums">
               {initialLoading ? "…" : addedLast30Days}
               <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
-                added (30d)
+                added in last 30 days
               </span>
             </div>
           </div>

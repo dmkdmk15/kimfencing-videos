@@ -362,24 +362,24 @@ export function App() {
                     role="menuitem"
                     onClick={() => {
                       setSettingsOpen(false);
-                      setActiveSettingsModal("fencers");
-                    }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
-                  >
-                    <UserCog className="w-3.5 h-3.5 text-sky-600" />
-                    Fencer Profiles
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
                       setActiveSettingsModal("analysis");
                     }}
                     className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5 text-slate-600" />
                     Analysis Settings
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setActiveSettingsModal("fencers");
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 transition"
+                  >
+                    <UserCog className="w-3.5 h-3.5 text-sky-600" />
+                    Fencer Profiles
                   </button>
                 </div>
               ) : null}

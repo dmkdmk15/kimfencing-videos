@@ -1177,7 +1177,7 @@ export function SubmitQueueTab({
           <div className="pt-1">
             <label
               htmlFor="bout-notes-input"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-[11px] font-medium text-slate-500 mb-1"
             >
               Bout Notes <span className="font-normal text-slate-400">(optional)</span>
             </label>
