@@ -73,7 +73,16 @@ export function App() {
     default_club: "Maximum Fencing Club",
     default_weapon: "Women's Foil",
   });
+  const [minSplashDone, setMinSplashDone] = useState(
+    () => typeof window !== "undefined" && window.location.pathname === "/forbidden"
+  );
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (minSplashDone) return;
+    const timer = window.setTimeout(() => setMinSplashDone(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, [minSplashDone]);
 
   useEffect(() => {
     let active = true;
@@ -238,7 +247,7 @@ export function App() {
     setActiveTab("dossiers");
   }
 
-  if (authState === "loading") {
+  if (authState === "loading" || (!minSplashDone && authState !== "forbidden")) {
     return <LoadingScreen appName={appConfig.app_name} />;
   }
 
