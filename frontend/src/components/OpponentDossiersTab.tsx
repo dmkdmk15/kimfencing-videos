@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -7,6 +7,7 @@ import {
   Mail,
   Search,
   Target,
+  X,
 } from "lucide-react";
 import {
   emailScoutingReport,
@@ -125,6 +126,8 @@ export function OpponentDossiersTab({
   }, [fencers]);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [fencerFilter, setFencerFilter] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem("kf_fencer_dossiers");
@@ -584,12 +587,12 @@ export function OpponentDossiersTab({
 
   return (
     <div className="space-y-4">
-      <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2.5 bg-slate-50/95 border-b border-slate-200 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2 bg-slate-100/95 backdrop-blur border-b border-slate-300/80 shadow-sm space-y-2">
+        <div className="flex items-center justify-between gap-2">
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="sm:w-56 shrink-0 grid grid-flow-col auto-cols-fr gap-0.5 p-0.5 rounded-lg border border-slate-200 bg-slate-200/70"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -601,10 +604,10 @@ export function OpponentDossiersTab({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setFencerFilter(opt.value)}
-                  className={`min-h-[30px] rounded-md text-xs font-semibold transition ${
+                  className={`h-7 px-2.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[#131a2d] text-white shadow-sm"
+                      : "text-slate-700 hover:text-slate-950"
                   }`}
                 >
                   {opt.label}
@@ -613,20 +616,32 @@ export function OpponentDossiersTab({
             })}
           </div>
 
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                aria-label="Search opponent"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search opponent..."
-                className="w-full h-9 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Search opponent"
+              aria-expanded={showSearch || Boolean(searchQuery)}
+              onClick={() => {
+                const next = !showSearch;
+                setShowSearch(next);
+                if (next) {
+                  window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                }
+              }}
+              className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold shadow-xs transition ${
+                showSearch || searchQuery
+                  ? "border-[#131a2d] bg-[#131a2d] text-white"
+                  : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search</span>
+              {searchQuery && !showSearch ? (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              ) : null}
+            </button>
 
-            <div className="w-[126px] sm:w-36 shrink-0 grid grid-cols-3 gap-0.5 p-0.5 rounded-lg border border-slate-200 bg-slate-200/70">
+            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0">
               {(
                 [
                   { value: "", label: "All" },
@@ -640,10 +655,10 @@ export function OpponentDossiersTab({
                     key={opt.label}
                     type="button"
                     onClick={() => setHandednessFilter(opt.value)}
-                    className={`min-h-[30px] rounded-md text-xs font-semibold transition ${
+                    className={`h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold transition ${
                       active
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-[#131a2d] text-white shadow-sm"
+                        : "text-slate-700 hover:text-slate-950"
                     }`}
                   >
                     {opt.label}
@@ -653,6 +668,32 @@ export function OpponentDossiersTab({
             </div>
           </div>
         </div>
+
+        {showSearch || searchQuery ? (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              aria-label="Search opponent"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search opponent name..."
+              className="w-full h-9 rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+            />
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setSearchQuery("");
+                setShowSearch(false);
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : null}
       </section>
 
       {loadingReports ? (

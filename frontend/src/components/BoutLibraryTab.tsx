@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -166,6 +166,8 @@ export function BoutLibraryTab({
     }
   }, [filterFencer]);
   const [filterOpponent, setFilterOpponent] = useState<string>("");
+  const [showSearch, setShowSearch] = useState<boolean>(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
@@ -1017,13 +1019,13 @@ export function BoutLibraryTab({
 
   return (
     <div className="space-y-4">
-      {/* Compact Docked Filter Bar + Collapsible Advanced Search */}
-      <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2.5 bg-slate-50/95 border-b border-slate-200 shadow-sm space-y-2">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      {/* Sticky Compact Filter Bar + Expandable Search & Filters */}
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2 bg-slate-100/95 backdrop-blur border-b border-slate-300/80 shadow-sm space-y-2">
+        <div className="flex items-center justify-between gap-2">
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="sm:w-56 shrink-0 grid grid-flow-col auto-cols-fr gap-0.5 p-0.5 rounded-lg border border-slate-200 bg-slate-200/70"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -1035,10 +1037,10 @@ export function BoutLibraryTab({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setFilterFencer(opt.value)}
-                  className={`min-h-[30px] rounded-md text-xs font-semibold transition ${
+                  className={`h-7 px-2.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[#131a2d] text-white shadow-sm"
+                      : "text-slate-700 hover:text-slate-950"
                   }`}
                 >
                   {opt.label}
@@ -1047,27 +1049,38 @@ export function BoutLibraryTab({
             })}
           </div>
 
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="lib-opp"
-                type="text"
-                aria-label="Search opponent"
-                value={filterOpponent}
-                onChange={(e) => setFilterOpponent(e.target.value)}
-                placeholder="Search opponent..."
-                className="w-full h-9 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Search opponent"
+              aria-expanded={showSearch || Boolean(filterOpponent)}
+              onClick={() => {
+                const next = !showSearch;
+                setShowSearch(next);
+                if (next) {
+                  window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                }
+              }}
+              className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold shadow-xs transition ${
+                showSearch || filterOpponent
+                  ? "border-[#131a2d] bg-[#131a2d] text-white"
+                  : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search</span>
+              {filterOpponent && !showSearch ? (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              ) : null}
+            </button>
 
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className={`h-9 shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition ${
+              className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold shadow-xs transition ${
                 showAdvanced || activeAdvancedCount > 0
-                  ? "border-slate-800 bg-slate-900 text-white"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                  ? "border-[#131a2d] bg-[#131a2d] text-white"
+                  : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1081,6 +1094,33 @@ export function BoutLibraryTab({
             </button>
           </div>
         </div>
+
+        {showSearch || filterOpponent ? (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              id="lib-opp"
+              type="text"
+              aria-label="Search opponent"
+              value={filterOpponent}
+              onChange={(e) => setFilterOpponent(e.target.value)}
+              placeholder="Search opponent name..."
+              className="w-full h-9 rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+            />
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setFilterOpponent("");
+                setShowSearch(false);
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : null}
 
         {showAdvanced ? (
           <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">

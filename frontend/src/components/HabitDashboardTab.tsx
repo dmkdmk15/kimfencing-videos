@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
 import { getDashboardMetrics } from "../api";
 import {
   buildFencerOptions,
@@ -16,12 +16,11 @@ interface HabitDashboardTabProps {
   fencers: Fencer[];
 }
 
-const TIMEFRAMES: { value: "recent" | "30d" | "90d" | "season" | "all"; label: string }[] = [
-  { value: "recent", label: "Recent" },
-  { value: "30d", label: "30d" },
-  { value: "90d", label: "90d" },
-  { value: "season", label: "Season" },
-  { value: "all", label: "All Time" },
+const TIMEFRAMES: { value: "recent" | "30d" | "season" | "all"; label: string; shortLabel: string }[] = [
+  { value: "recent", label: "Recent", shortLabel: "Recent" },
+  { value: "30d", label: "30d", shortLabel: "30d" },
+  { value: "season", label: "Season", shortLabel: "Season" },
+  { value: "all", label: "All Time", shortLabel: "All" },
 ];
 
 export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
@@ -50,11 +49,12 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
       // ignore storage errors
     }
   }, [selectedFencer]);
-  const [timeframe, setTimeframe] = useState<"recent" | "30d" | "90d" | "season" | "all">("recent");
+  const [timeframe, setTimeframe] = useState<"recent" | "30d" | "season" | "all">("recent");
   const [selectedTournament, setSelectedTournament] = useState<string>("");
   const [opponentHandedness, setOpponentHandedness] = useState<"all" | "Right" | "Left">("all");
   const [boutType, setBoutType] = useState<"all" | "pool" | "de">("all");
   const [boutOutcome, setBoutOutcome] = useState<"all" | "wins" | "losses">("all");
+  const [showFilters, setShowFilters] = useState<boolean>(false);
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -86,128 +86,46 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   const mostRecentTournament = availableTournaments[0] ?? null;
   const tournamentSelectValue =
     selectedTournament || (timeframe === "recent" && mostRecentTournament ? mostRecentTournament : "");
+  const activeFilterCount =
+    (selectedTournament ? 1 : 0) +
+    (opponentHandedness !== "all" ? 1 : 0) +
+    (boutType !== "all" ? 1 : 0) +
+    (boutOutcome !== "all" ? 1 : 0);
 
   return (
-    <div className="space-y-5">
-      {/* Docked Filter Bar */}
-      <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2.5 bg-slate-50/95 border-b border-slate-200 shadow-sm space-y-2">
-        {/* Row 1: Fencer, Opponent Handedness, Bout Type, Bout Outcome */}
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
-          <div className="grid grid-cols-12 sm:flex items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-label="Filter by fencer"
-              className="col-span-5 grid grid-flow-col auto-cols-fr gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
-            >
-              {fencerOptions.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedFencer === opt.value}
-                  onClick={() => {
-                    setSelectedFencer(opt.value);
-                    setSelectedTournament("");
-                  }}
-                  className={`h-full px-2 sm:px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                    selectedFencer === opt.value
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="col-span-7 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70">
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "Right", label: "vs. RH" },
-                  { value: "Left", label: "vs. LH" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setOpponentHandedness(opt.value)}
-                  className={`h-full px-1 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
-                    opponentHandedness === opt.value
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+    <div className="space-y-4">
+      {/* Sticky Single-Row Filter Bar + Collapsible Filters Drawer */}
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2 bg-slate-100/95 backdrop-blur border-b border-slate-300/80 shadow-sm space-y-2.5">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* Compact Fencer Toggle */}
+          <div
+            role="radiogroup"
+            aria-label="Filter by fencer"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
+          >
+            {fencerOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selectedFencer === opt.value}
+                onClick={() => {
+                  setSelectedFencer(opt.value);
+                  setSelectedTournament("");
+                }}
+                className={`h-7 px-2 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
+                  selectedFencer === opt.value
+                    ? "bg-[#131a2d] text-white shadow-sm"
+                    : "text-slate-700 hover:text-slate-950"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-12 sm:flex items-center gap-2 lg:ml-auto">
-            <div
-              role="radiogroup"
-              aria-label="Filter by bout type"
-              className="col-span-6 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
-            >
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "pool", label: "Pool" },
-                  { value: "de", label: "DE" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={boutType === opt.value}
-                  onClick={() => setBoutType(opt.value)}
-                  className={`h-full px-1.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
-                    boutType === opt.value
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-label="Filter by bout outcome"
-              className="col-span-6 grid grid-cols-3 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70"
-            >
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "wins", label: "Wins" },
-                  { value: "losses", label: "Losses" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={boutOutcome === opt.value}
-                  onClick={() => setBoutOutcome(opt.value)}
-                  className={`h-full px-1 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
-                    boutOutcome === opt.value
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Cohesive Time Period + Tournament Scope */}
-        <div className="flex flex-col md:flex-row md:items-center gap-2 pt-2 border-t border-slate-200/70">
-          <div className="grid grid-cols-5 gap-0.5 p-0.5 h-[36px] rounded-lg border border-slate-200 bg-slate-200/70 shrink-0">
+          {/* Compact Time Window Toggle */}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 min-w-0 overflow-x-auto">
             {TIMEFRAMES.map((tf) => {
               const isActive = !selectedTournament && timeframe === tf.value;
               return (
@@ -218,63 +136,183 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     setSelectedTournament("");
                     setTimeframe(tf.value);
                   }}
-                  className={`h-full px-1.5 sm:px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
+                  className={`h-7 px-1.5 sm:px-2.5 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap transition ${
                     isActive
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[#131a2d] text-white shadow-sm"
+                      : "text-slate-700 hover:text-slate-950"
                   }`}
                 >
-                  {tf.label}
+                  <span className="sm:hidden">{tf.shortLabel}</span>
+                  <span className="hidden sm:inline">{tf.label}</span>
                 </button>
               );
             })}
           </div>
 
-          {availableTournaments.length > 0 ? (
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <label
-                htmlFor="insights-tournament-filter"
-                className="text-xs font-semibold text-slate-500 shrink-0 md:sr-only"
-              >
-                Tournament
-              </label>
-              <select
-                id="insights-tournament-filter"
-                aria-label="Filter by tournament"
-                value={tournamentSelectValue}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedTournament(
-                    timeframe === "recent" && val === mostRecentTournament ? "" : val
-                  );
-                }}
-                className={`h-[36px] w-full md:max-w-xs rounded-lg border px-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-600 ${
-                  selectedTournament
-                    ? "border-sky-300 bg-sky-50 text-sky-900"
-                    : "border-slate-200 bg-white text-slate-700"
-                }`}
-              >
-                {timeframe !== "recent" ? (
-                  <option value="">All Tournaments</option>
-                ) : null}
-                {availableTournaments.map((tName, idx) => (
-                  <option key={tName} value={tName}>
-                    {idx === 0 ? `${tName} (Most Recent)` : tName}
-                  </option>
+          {/* Filters Toggle Button */}
+          <button
+            type="button"
+            aria-label="Toggle filters"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters((v) => !v)}
+            className={`h-8 shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-2.5 text-xs font-semibold shadow-xs transition ${
+              showFilters || activeFilterCount > 0
+                ? "border-[#131a2d] bg-[#131a2d] text-white"
+                : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Filters</span>
+            {activeFilterCount > 0 ? (
+              <span className="font-mono text-[10px] bg-white/20 text-white px-1.5 rounded-full">
+                {activeFilterCount}
+              </span>
+            ) : null}
+            {showFilters ? (
+              <ChevronUp className="w-3.5 h-3.5 hidden sm:inline" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 hidden sm:inline" />
+            )}
+          </button>
+        </div>
+
+        {showFilters ? (
+          <div className="pt-2.5 border-t border-slate-300/70 space-y-2.5">
+            {availableTournaments.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="insights-tournament-filter"
+                  className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 shrink-0"
+                >
+                  Tournament
+                </label>
+                <select
+                  id="insights-tournament-filter"
+                  aria-label="Filter by tournament"
+                  value={tournamentSelectValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedTournament(
+                      timeframe === "recent" && val === mostRecentTournament ? "" : val
+                    );
+                  }}
+                  className={`h-8 flex-1 sm:max-w-xs rounded-lg border px-2.5 text-xs font-semibold shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-600 ${
+                    selectedTournament
+                      ? "border-[#131a2d] bg-[#131a2d] text-white"
+                      : "border-slate-300 bg-white text-slate-800"
+                  }`}
+                >
+                  {timeframe !== "recent" ? (
+                    <option value="">All Tournaments</option>
+                  ) : null}
+                  {availableTournaments.map((tName, idx) => (
+                    <option key={tName} value={tName}>
+                      {idx === 0 ? `${tName} (Most Recent)` : tName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85">
+                {(
+                  [
+                    { value: "all", label: "All Hands" },
+                    { value: "Right", label: "vs. RH" },
+                    { value: "Left", label: "vs. LH" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setOpponentHandedness(opt.value)}
+                    className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
+                      opponentHandedness === opt.value
+                        ? "bg-[#131a2d] text-white shadow-sm"
+                        : "text-slate-700 hover:text-slate-950"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
                 ))}
-              </select>
-              {selectedTournament ? (
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Filter by bout type"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85"
+              >
+                {(
+                  [
+                    { value: "all", label: "All" },
+                    { value: "pool", label: "Pool" },
+                    { value: "de", label: "DE" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={boutType === opt.value}
+                    onClick={() => setBoutType(opt.value)}
+                    className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
+                      boutType === opt.value
+                        ? "bg-[#131a2d] text-white shadow-sm"
+                        : "text-slate-700 hover:text-slate-950"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Filter by bout outcome"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85"
+              >
+                {(
+                  [
+                    { value: "all", label: "All" },
+                    { value: "wins", label: "Wins" },
+                    { value: "losses", label: "Losses" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={boutOutcome === opt.value}
+                    onClick={() => setBoutOutcome(opt.value)}
+                    className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
+                      boutOutcome === opt.value
+                        ? "bg-[#131a2d] text-white shadow-sm"
+                        : "text-slate-700 hover:text-slate-950"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {activeFilterCount > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setSelectedTournament("")}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-900 whitespace-nowrap transition shrink-0"
+                  onClick={() => {
+                    setSelectedTournament("");
+                    setOpponentHandedness("all");
+                    setBoutType("all");
+                    setBoutOutcome("all");
+                  }}
+                  className="ml-auto text-xs font-semibold text-slate-600 hover:text-slate-950 underline underline-offset-2"
                 >
-                  Clear
+                  Reset filters
                 </button>
               ) : null}
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       {loading || !metrics ? (
