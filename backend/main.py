@@ -355,6 +355,7 @@ def create_app(
         tournament_event: str = Form(...),
         final_score: Optional[str] = Form(None),
         score_progression: Optional[str] = Form(None),
+        bout_notes: Optional[str] = Form(None),
         bout_date: Optional[str] = Form(None),
         files: list[UploadFile] = File(...),
         user: dict[str, Any] = Depends(require_family_user),
@@ -373,6 +374,7 @@ def create_app(
             tournament_event=tournament_event,
             final_score=final_score,
             score_progression=score_progression,
+            bout_notes=bout_notes,
             bout_date=bout_date,
         )
         job = current_repo.create_job(
@@ -467,6 +469,7 @@ def create_app(
             tournament_event=body.get("tournament_event", ""),
             final_score=body.get("final_score"),
             score_progression=body.get("score_progression"),
+            bout_notes=body.get("bout_notes"),
             bout_date=body.get("bout_date"),
         )
         job = current_repo.create_job(
@@ -788,6 +791,19 @@ def create_app(
             raise HTTPException(status_code=404, detail="Touch not found for bout.")
         bout = current_repo.get_bout(bout_id)
         return {"touch": touch, "bout": bout}
+
+    @app.delete("/api/bouts/{bout_id}/touches/{touch_id}")
+    async def delete_touch(
+        bout_id: str,
+        touch_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        deleted = current_repo.delete_touch(bout_id, touch_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Touch not found for bout.")
+        bout = current_repo.get_bout(bout_id)
+        return {"deleted": True, "bout": bout}
 
     @app.post("/api/bouts/{bout_id}/resynthesize-dossier")
     async def resynthesize_bout_dossier(

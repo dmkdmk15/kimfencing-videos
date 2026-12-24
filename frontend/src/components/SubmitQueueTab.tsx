@@ -254,6 +254,7 @@ export function SubmitQueueTab({
   const [p2Progression, setP2Progression] = useState<string>("");
   const [p3Progression, setP3Progression] = useState<string>("");
   const [prioProgression, setPrioProgression] = useState<string>("");
+  const [boutNotes, setBoutNotes] = useState<string>("");
 
   // Searchable Opponent combobox + inline new-opponent prompt
   const [opponentSearch, setOpponentSearch] = useState("");
@@ -473,6 +474,7 @@ export function SubmitQueueTab({
       tournament_event: `${tournamentName.trim()} · ${eventType} · ${round}`,
       final_score: inferredFinal,
       score_progression: normalizedProgression,
+      bout_notes: boutNotes.trim() || undefined,
       bout_date: boutDate || getTodayIso(),
     };
   }
@@ -1170,6 +1172,25 @@ export function SubmitQueueTab({
               </div>
             </div>
           )}
+
+          {/* Optional Bout Notes (cards, annulled touches, camera gaps) */}
+          <div className="pt-1">
+            <label
+              htmlFor="bout-notes-input"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              Bout Notes <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <textarea
+              id="bout-notes-input"
+              rows={2}
+              maxLength={600}
+              value={boutNotes}
+              onChange={(e) => setBoutNotes(e.target.value)}
+              placeholder="e.g., 0:05 yellow card (no point awarded), P2 red card point, or camera gap at 4-3"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600 resize-y"
+            />
+          </div>
 
           {/* Primary Google Photos Picker Action (Blue button with Google Photos Pinwheel) */}
           <div className="pt-2 space-y-3">

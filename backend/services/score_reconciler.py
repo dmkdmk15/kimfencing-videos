@@ -174,3 +174,62 @@ def reconcile_bout_analysis(
             touches[-1].needs_verification = True
 
     return analysis
+
+
+def recompute_touch_scores(
+    touches: list[dict[str, Any]],
+    final_score: Optional[str],
+    *,
+    anchor_touch_id: Optional[int] = None,
+) -> list[tuple[int, int, str]]:
+    """Deterministically recompute (touch_id, new_touch_order, new_score_before) for DB touches.
+
+    Used after a user deletes an annulled/phantom touch ("No Touch Awarded"), flips a touch's
+    result/period, or manually edits score_before to mark a camera gap.
+
+    - Re-numbers touch_order cleanly from 1..N.
+    - Re-anchors at period transitions using ground-truth period checkpoints in final_score.
+    - When anchor_touch_id is provided (explicit manual score_before edit), preserves that touch's
+      explicit score_before and cascades forward from it; otherwise recomputes cleanly from 0-0
+      so stale/hallucinated score_before values from an earlier phantom touch are wiped out.
+    """
+    if not touches:
+        return []
+
+    _, period_ends = parse_score_checkpoints(final_score)
+
+    updates: list[tuple[int, int, str]] = []
+    cur_f, cur_a = 0, 0
+    prev_period: Optional[int] = None
+
+    for idx, touch in enumerate(touches, start=1):
+        period = int(touch.get("period") or 1)
+        touch_id = int(touch["id"])
+
+        if prev_period is not None and period > prev_period:
+            anchor_pair: Optional[tuple[int, int]] = None
+            for p_chk in range(period - 1, 0, -1):
+                if p_chk in period_ends:
+                    anchor_pair = period_ends[p_chk]
+                    break
+            if anchor_pair is not None:
+                anc_f, anc_a = anchor_pair
+                if anc_f >= cur_f and anc_a >= cur_a and (anc_f > cur_f or anc_a > cur_a):
+                    cur_f, cur_a = anc_f, anc_a
+
+        if anchor_touch_id is not None and touch_id == anchor_touch_id:
+            parsed = _parse_score_pair(touch.get("score_before"))
+            if parsed is not None:
+                cur_f, cur_a = parsed
+
+        new_score_before = f"{cur_f}-{cur_a}"
+        updates.append((touch_id, idx, new_score_before))
+
+        if touch.get("result") == TouchResult.TOUCH_FOR.value:
+            cur_f += 1
+        else:
+            cur_a += 1
+
+        prev_period = period
+
+    return updates

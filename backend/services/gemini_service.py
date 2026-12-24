@@ -279,6 +279,13 @@ class GeminiFencingService:
         opp_hand = metadata.get("opponent_handedness", "Right")
         scores = (metadata.get("final_score") or "").strip() or "Not provided"
         progression = (metadata.get("score_progression") or "").strip()
+        bout_notes = (metadata.get("bout_notes") or "").strip()
+        notes_instruction = (
+            f"USER BOUT NOTES (HIGH-PRIORITY CONTEXT): {bout_notes}. "
+            f"Follow these notes closely when mapping touches, penalties, annulments, or camera gaps. "
+            if bout_notes
+            else ""
+        )
         progression_instruction = (
             f"USER-LOGGED SCORE PROGRESSION ({fencer_name}'s score first): {progression}. "
             f"Treat this progression as a STRONG signal for mapping touches 1-to-1 (total touch count, score_before, "
@@ -322,6 +329,7 @@ class GeminiFencingService:
             f"of the uploaded bout video(s) for {fencer_name} {side_context} against "
             f"{opponent_name} ({opp_hand}-handed). Final/period scores provided: {scores}. "
             f"{progression_instruction}"
+            f"{notes_instruction}"
             f"FOREGROUND STRIP FOCUS (IGNORE BACKGROUND BOUTS): Tournament venues have adjacent strips side-by-side. "
             f"ALWAYS lock strictly onto the TWO FENCERS ON THE FOREGROUND STRIP (closest to the camera / primary subject "
             f"of the video), along with THEIR referee and THEIR scoring machine/scoreboard. Completely ignore any other "
@@ -332,7 +340,11 @@ class GeminiFencingService:
             f"(1) scoring box lights (colored on-target vs. white off-target), "
             f"(2) referee arm motions—specifically which side the referee raises their arm toward at the END of their "
             f"hand-signal phrase to award the touch (vs. hands crossing/neutral for simultaneous or off-target), "
-            f"(3) audio narration—referee verbal calls/score announcements, scoring-box buzzers, and especially "
+            f"(3) ANNULLED TOUCHES & CARDS: NEVER log a touch when no point was awarded—even if a single colored light "
+            f"turned on—such as when the referee issues a yellow card, annuls the hit (covering target, turning, corps-a-corps, "
+            f"halt before hit), or the scoreboard does not increment. Conversely, DO log red-card penalty touches where a "
+            f"point is awarded without a blade hit (note the penalty card in action_summary), "
+            f"(4) audio narration—referee verbal calls/score announcements, scoring-box buzzers, and especially "
             f"point-by-point parent/filmer score narration in the video: IMPORTANT—when the parent/filmer narrates the "
             f"score after touches, they ALWAYS say {fencer_name}'s score FIRST (e.g., '3-2' means {fencer_name} has 3 "
             f"and {opponent_name} has 2), regardless of whether {fencer_name} is on the Left or Right side of the strip! "
@@ -513,7 +525,8 @@ class GeminiFencingService:
                         f"Opponent: {metadata.get('opponent_name')} ({metadata.get('opponent_handedness', 'Right')}-handed)\n"
                         f"Provided Score / Periods: {metadata.get('final_score') or 'N/A'}\n"
                         f"Provided Touch-by-Touch Score Progression ({metadata.get('fencer_name')}'s score first): "
-                        f"{(metadata.get('score_progression') or '').strip() or 'Not provided'}"
+                        f"{(metadata.get('score_progression') or '').strip() or 'Not provided'}\n"
+                        f"User Bout Notes: {(metadata.get('bout_notes') or '').strip() or 'None'}"
                         f"{focus_context}\n\n"
                         "Instructions: Analyze both the video and audio track of all uploaded period clips sequentially "
                         "(including referee calls, scoring-box buzzers, and audible strip-side coach affirmations or cues). "

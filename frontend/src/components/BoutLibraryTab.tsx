@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   deleteBout,
+  deleteTouch,
   emailBoutReport,
   getBoutDetail,
   listBouts,
@@ -368,6 +369,23 @@ export function BoutLibraryTab({
       setBoutDetail(res.bout);
       setEditedSinceSync(true);
       setStatusMessage("Touch saved. Click 'Update All Reports' to refresh Bout Report, Scouting Report, and Insights.");
+      await fetchBouts();
+      await onDataChanged();
+    } finally {
+      setSavingTouchId(null);
+    }
+  }
+
+  async function handleTouchDelete(touch: TouchRecord) {
+    if (!boutDetail) return;
+    setSavingTouchId(touch.id);
+    try {
+      const res = await deleteTouch(boutDetail.id, touch.id);
+      setBoutDetail(res.bout);
+      setEditedSinceSync(true);
+      setStatusMessage(
+        "No-touch entry removed and remaining scores re-synced. Click 'Update All Reports' to refresh summaries."
+      );
       await fetchBouts();
       await onDataChanged();
     } finally {
@@ -1122,6 +1140,7 @@ export function BoutLibraryTab({
                       touch={touch}
                       saving={savingTouchId === touch.id}
                       onSave={(updates) => handleTouchUpdate(touch, updates)}
+                      onDelete={() => handleTouchDelete(touch)}
                       onJumpToVideo={
                         (boutDetail.video_clip_count ?? 0) > 0
                           ? () => handleJumpToTouch(touch)
@@ -1468,14 +1487,16 @@ interface TouchEditorRowProps {
   touch: TouchRecord;
   saving: boolean;
   onSave: (updates: TouchPatchUpdates) => Promise<void>;
+  onDelete: () => Promise<void>;
   onJumpToVideo?: () => void;
 }
 
-function TouchEditorRow({ touch, saving, onSave, onJumpToVideo }: TouchEditorRowProps) {
+function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: TouchEditorRowProps) {
   const [timestampDraft, setTimestampDraft] = useState(touch.timestamp);
   const [scoreBeforeDraft, setScoreBeforeDraft] = useState(touch.score_before ?? "");
   const [oppTendencyDraft, setOppTendencyDraft] = useState(touch.opp_tendency ?? "");
   const [summaryDraft, setSummaryDraft] = useState(touch.action_summary);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setTimestampDraft(touch.timestamp);
@@ -1704,23 +1725,65 @@ function TouchEditorRow({ touch, saving, onSave, onJumpToVideo }: TouchEditorRow
           </div>
         </div>
 
-        {touch.needs_verification ? (
-          <div className="order-first lg:order-none inline-flex items-center justify-between lg:justify-end gap-1.5 shrink-0">
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-              <AlertTriangle className="w-3 h-3" />
-              Needs verification
-            </span>
+        <div className="order-first lg:order-none inline-flex items-center justify-between lg:justify-end gap-1.5 shrink-0 flex-wrap">
+          {touch.needs_verification ? (
+            <>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                <AlertTriangle className="w-3 h-3" />
+                Needs verification
+              </span>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleResolveVerification}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+              >
+                <Check className="w-3 h-3" />
+                Resolve
+              </button>
+            </>
+          ) : null}
+
+          {confirmDelete ? (
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setConfirmDelete(false);
+                  void onDelete();
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50 transition"
+              >
+                <Trash2 className="w-3 h-3" />
+                Remove & Re-sync
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 transition"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
             <button
               type="button"
               disabled={saving}
-              onClick={handleResolveVerification}
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+              onClick={() => setConfirmDelete(true)}
+              title="No point was awarded (e.g., yellow card or annulled touch) — remove and re-sync remaining scores"
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 transition ${
+                touch.needs_verification
+                  ? "border border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
+                  : "border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-700 hover:bg-rose-50"
+              }`}
             >
-              <Check className="w-3 h-3" />
-              Resolve
+              <Trash2 className="w-3 h-3" />
+              No Touch
             </button>
-          </div>
-        ) : null}
+          )}
+        </div>
       </div>
 
       {/* Row 2: Result, Error Type, Habit Tag, Action Summary */}

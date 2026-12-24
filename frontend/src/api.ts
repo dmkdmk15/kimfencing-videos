@@ -307,6 +307,18 @@ export async function patchTouch(
   );
 }
 
+export async function deleteTouch(
+  boutId: string,
+  touchId: number
+): Promise<{ deleted: boolean; bout: BoutDetail }> {
+  return apiFetch<{ deleted: boolean; bout: BoutDetail }>(
+    `/api/bouts/${encodeURIComponent(boutId)}/touches/${touchId}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 export async function resynthesizeBoutDossier(
   boutId: string
 ): Promise<{ bout?: BoutDetail; scouting_card: OpponentScoutingCard }> {

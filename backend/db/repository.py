@@ -214,6 +214,7 @@ class FencingRepositoryProtocol(Protocol):
     def update_bout_metadata(self, bout_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_bout_summary_sections(self, bout_id: str, summary_data: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+    def delete_touch(self, bout_id: str, touch_id: int) -> bool: ...
     def delete_bout(self, bout_id: str) -> bool: ...
     def update_bout_video_paths(self, bout_id: str, video_gcs_paths: list[str]) -> None: ...
     def get_dashboard_metrics(
@@ -1602,12 +1603,62 @@ class SQLiteFencingRepository:
             )
             if cur.rowcount == 0:
                 return None
+            if "result" in updates or "period" in updates:
+                self._reconcile_touch_scores_conn(conn, bout_id, now)
+            elif "score_before" in updates:
+                self._reconcile_touch_scores_conn(conn, bout_id, now, anchor_touch_id=touch_id)
             conn.execute("UPDATE bouts SET updated_at = ? WHERE id = ?", (now, bout_id))
             row = conn.execute(
                 "SELECT * FROM touches WHERE id = ? AND bout_id = ?",
                 (touch_id, bout_id),
             ).fetchone()
             return self._row_to_touch(row)
+
+    def _reconcile_touch_scores_conn(
+        self,
+        conn: sqlite3.Connection,
+        bout_id: str,
+        now: str,
+        *,
+        anchor_touch_id: Optional[int] = None,
+    ) -> None:
+        from backend.services.score_reconciler import recompute_touch_scores
+
+        bout_row = conn.execute("SELECT final_score FROM bouts WHERE id = ?", (bout_id,)).fetchone()
+        final_score = bout_row["final_score"] if bout_row else None
+        rows = conn.execute(
+            "SELECT id, touch_order, period, score_before, result FROM touches WHERE bout_id = ? ORDER BY touch_order ASC, id ASC",
+            (bout_id,),
+        ).fetchall()
+        if not rows:
+            return
+        touch_dicts = [dict(r) for r in rows]
+        recomputed = recompute_touch_scores(
+            touch_dicts,
+            final_score,
+            anchor_touch_id=anchor_touch_id,
+        )
+        by_id = {int(r["id"]): r for r in touch_dicts}
+        for tid, new_order, new_score_before in recomputed:
+            old = by_id[tid]
+            if int(old["touch_order"]) != new_order or (old["score_before"] or "") != new_score_before:
+                conn.execute(
+                    "UPDATE touches SET touch_order = ?, score_before = ?, updated_at = ? WHERE id = ? AND bout_id = ?",
+                    (new_order, new_score_before, now, tid, bout_id),
+                )
+
+    def delete_touch(self, bout_id: str, touch_id: int) -> bool:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM touches WHERE id = ? AND bout_id = ?",
+                (touch_id, bout_id),
+            )
+            if cur.rowcount == 0:
+                return False
+            self._reconcile_touch_scores_conn(conn, bout_id, now)
+            conn.execute("UPDATE bouts SET updated_at = ? WHERE id = ?", (now, bout_id))
+            return True
 
     def delete_bout(self, bout_id: str) -> bool:
         with self._connect() as conn:

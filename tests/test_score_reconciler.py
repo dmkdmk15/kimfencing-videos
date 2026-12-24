@@ -14,6 +14,7 @@ from backend.schemas import (
 from backend.services.score_reconciler import (
     parse_score_checkpoints,
     parse_score_progression,
+    recompute_touch_scores,
     reconcile_bout_analysis,
 )
 
@@ -108,6 +109,40 @@ class ScoreReconcilerTests(unittest.TestCase):
         self.assertFalse(result.touches[0].needs_verification)
         self.assertEqual(result.touches[1].score_before, "0-1")
         self.assertTrue(result.touches[1].needs_verification)
+
+    def test_recompute_touch_scores_after_phantom_delete(self) -> None:
+        # After deleting a phantom 0:05 yellow-card touch, remaining touches still hold stale
+        # drifted score_before values ("1-1", "2-0", etc.); recompute must reset cleanly from 0-0.
+        remaining = [
+            {"id": 102, "touch_order": 2, "period": 1, "score_before": "1-1", "result": "touch_for"},
+            {"id": 103, "touch_order": 3, "period": 1, "score_before": "2-0", "result": "touch_against"},
+            {"id": 104, "touch_order": 4, "period": 2, "score_before": "2-1", "result": "touch_for"},
+        ]
+        recomputed = recompute_touch_scores(remaining, "3-2; P1 2-2, P2 3-2")
+        self.assertEqual(
+            recomputed,
+            [
+                (102, 1, "0-0"),
+                (103, 2, "1-0"),
+                (104, 3, "2-2"),  # Re-anchored cleanly to P1 end checkpoint 2-2
+            ],
+        )
+
+    def test_recompute_touch_scores_respects_manual_anchor(self) -> None:
+        touches = [
+            {"id": 1, "touch_order": 1, "period": 1, "score_before": "0-0", "result": "touch_for"},
+            {"id": 2, "touch_order": 2, "period": 1, "score_before": "2-1", "result": "touch_for"},
+            {"id": 3, "touch_order": 3, "period": 1, "score_before": "1-0", "result": "touch_against"},
+        ]
+        recomputed = recompute_touch_scores(touches, "3-2", anchor_touch_id=2)
+        self.assertEqual(
+            recomputed,
+            [
+                (1, 1, "0-0"),
+                (2, 2, "2-1"),  # Manual camera-gap anchor preserved
+                (3, 3, "3-1"),  # Cascaded forward from 2-1 + touch_for
+            ],
+        )
 
 
 if __name__ == "__main__":
