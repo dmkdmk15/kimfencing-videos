@@ -11,6 +11,7 @@ import type {
   OpponentSummary,
   PickerPollResponse,
   PickerSessionResponse,
+  PublicAppConfig,
   TouchRecord,
   UsageSummary,
 } from "./types";
@@ -67,9 +68,14 @@ export async function listFencers(): Promise<Fencer[]> {
   return data.fencers;
 }
 
+export async function getPublicConfig(): Promise<PublicAppConfig> {
+  return apiFetch<PublicAppConfig>("/api/config");
+}
+
 export async function createFencer(payload: {
   name: string;
   handedness: "Right" | "Left";
+  weapon?: "Women's Foil" | "Men's Foil";
   club?: string;
   age_categories?: string;
   focus_areas?: string;
@@ -409,6 +415,7 @@ export async function updateFencer(
   fencerId: number,
   updates: {
     handedness?: "Right" | "Left";
+    weapon?: "Women's Foil" | "Men's Foil";
     club?: string;
     age_categories?: string;
     focus_areas?: string;
@@ -420,6 +427,12 @@ export async function updateFencer(
     body: JSON.stringify(updates),
   });
   return data.fencer;
+}
+
+export async function deleteFencer(fencerId: number): Promise<void> {
+  await apiFetch<{ deleted: boolean }>(`/api/fencers/${fencerId}`, {
+    method: "DELETE",
+  });
 }
 
 export async function getAnalysisSettings(): Promise<AnalysisSettings> {

@@ -32,6 +32,7 @@ import { validateCombinedScoreString } from "../scoreValidation";
 import {
   ACTION_TYPE_OPTIONS,
   BOUT_PHASES,
+  buildFencerOptions,
   HABIT_TAG_OPTIONS,
   parseOpponentName,
   sortOpponentsByLastName,
@@ -126,15 +127,36 @@ export function BoutLibraryTab({
   onOpenOpponent,
   onDataChanged,
 }: BoutLibraryTabProps) {
+  const fencerFilterOptions = useMemo(() => {
+    const base = buildFencerOptions(fencers);
+    if (base.length <= 1) return base;
+    return [
+      ...base,
+      { value: "all", label: base.length === 2 ? "Both" : "All" },
+    ];
+  }, [fencers]);
+
   const [filterFencer, setFilterFencer] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem("kf_fencer_library");
-      if (saved === "Natalie Kim" || saved === "Rylie Kim" || saved === "all") return saved;
+      if (saved && (saved === "all" || fencerFilterOptions.some((o) => o.value === saved))) {
+        return saved;
+      }
     } catch {
       // ignore storage errors
     }
     return "all";
   });
+
+  useEffect(() => {
+    if (
+      filterFencer !== "all" &&
+      fencerFilterOptions.length > 0 &&
+      !fencerFilterOptions.some((o) => o.value === filterFencer)
+    ) {
+      setFilterFencer("all");
+    }
+  }, [fencerFilterOptions, filterFencer]);
 
   useEffect(() => {
     try {
@@ -1002,16 +1024,11 @@ export function BoutLibraryTab({
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
-              className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
+              className="grid grid-flow-col auto-cols-fr gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
             >
-              {(
-                [
-                  { value: "Natalie Kim", label: "Natalie" },
-                  { value: "Rylie Kim", label: "Rylie" },
-                  { value: "all", label: "Both" },
-                ] as const
-              ).map((opt) => {
-                const active = filterFencer === opt.value;
+              {fencerFilterOptions.map((opt) => {
+                const active =
+                  fencerFilterOptions.length === 1 || filterFencer === opt.value;
                 return (
                   <button
                     key={opt.value}

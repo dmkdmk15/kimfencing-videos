@@ -48,7 +48,9 @@ def _render_bullets(items: list[str], *, bold_prefix: bool = False) -> str:
     return f'<ul style="margin:0;padding-left:18px;font-size:14px;">{"".join(lis)}</ul>'
 
 
-def render_bout_report_email(bout: dict[str, Any]) -> tuple[str, str, str]:
+def render_bout_report_email(
+    bout: dict[str, Any], *, app_name: str = "Kim Fencing Video Analyzer"
+) -> tuple[str, str, str]:
     fencer = bout.get("fencer_name", "Fencer")
     opponent = bout.get("opponent_name", "Opponent")
     opp_hand = bout.get("opponent_handedness", "Right")
@@ -230,7 +232,7 @@ def render_bout_report_email(bout: dict[str, Any]) -> tuple[str, str, str]:
       {touch_rows_html}
     </div>
     <p style="text-align:center;font-size:11px;color:#94a3b8;margin-top:14px;">
-      Sent from Kim Fencing Video Analyzer
+      Sent from {html.escape(app_name)}
     </p>
   </div>
 </body>
@@ -239,7 +241,9 @@ def render_bout_report_email(bout: dict[str, Any]) -> tuple[str, str, str]:
     return subject, plain_text, html_body
 
 
-def render_scouting_report_email(card: dict[str, Any]) -> tuple[str, str, str]:
+def render_scouting_report_email(
+    card: dict[str, Any], *, app_name: str = "Kim Fencing Video Analyzer"
+) -> tuple[str, str, str]:
     opponent = card["opponent"]
     dossier = card.get("dossier")
     top_tendencies = card.get("top_tendencies") or []
@@ -423,7 +427,7 @@ def render_scouting_report_email(card: dict[str, Any]) -> tuple[str, str, str]:
       {bouts_html}
     </div>
     <p style="text-align:center;font-size:11px;color:#94a3b8;margin-top:14px;">
-      Sent from Kim Fencing Video Analyzer
+      Sent from {html.escape(app_name)}
     </p>
   </div>
 </body>

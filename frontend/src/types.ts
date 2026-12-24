@@ -173,6 +173,7 @@ export interface Fencer {
   id: number;
   name: string;
   handedness: "Right" | "Left";
+  weapon?: "Women's Foil" | "Men's Foil";
   club: string;
   age_categories: string;
   focus_areas: string;
@@ -493,6 +494,40 @@ export interface UsageSummary {
 export interface AnalysisSettings {
   gemini_video_fps: number;
   gemini_model: "gemini-4-hydrogen" | "gemini-4-neon" | "gemini-4-carbon";
+}
+
+export interface PublicAppConfig {
+  app_name: string;
+  default_club: string;
+  default_weapon: "Women's Foil" | "Men's Foil";
+}
+
+export interface FencerToggleOption {
+  value: string;
+  label: string;
+}
+
+export function buildFencerOptions(fencers: Fencer[]): FencerToggleOption[] {
+  const source: Array<{ name: string }> =
+    fencers.length > 0
+      ? [...fencers].sort((a, b) => {
+          if (a.name === "Natalie Kim" && b.name === "Rylie Kim") return -1;
+          if (a.name === "Rylie Kim" && b.name === "Natalie Kim") return 1;
+          return a.id - b.id;
+        })
+      : [{ name: "Natalie Kim" }, { name: "Rylie Kim" }];
+
+  const firstNameCounts = new Map<string, number>();
+  for (const f of source) {
+    const first = f.name.trim().split(/\s+/)[0] || f.name;
+    firstNameCounts.set(first.toLowerCase(), (firstNameCounts.get(first.toLowerCase()) ?? 0) + 1);
+  }
+
+  return source.map((f) => {
+    const first = f.name.trim().split(/\s+/)[0] || f.name;
+    const isUnique = (firstNameCounts.get(first.toLowerCase()) ?? 0) <= 1;
+    return { value: f.name, label: isUnique ? first : f.name };
+  });
 }
 
 export function sortOpponentsByLastName<T extends { name: string }>(list: T[]): T[] {

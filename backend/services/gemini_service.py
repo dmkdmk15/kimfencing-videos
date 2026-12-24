@@ -492,11 +492,12 @@ class GeminiFencingService:
                     }
                 input_parts.append(video_part)
 
+            weapon_label = (fencer_profile.get("weapon") if fencer_profile else None) or "Foil"
             focus_context = ""
             if fencer_profile and fencer_profile.get("focus_areas"):
                 focus_context = (
                     f"\nPrimary fencer context ({fencer_profile['name']}, "
-                    f"{fencer_profile.get('age_categories', 'Women\'s Foil')}): "
+                    f"{fencer_profile.get('age_categories') or weapon_label}): "
                     f"{fencer_profile['focus_areas']}"
                 )
 
@@ -504,7 +505,7 @@ class GeminiFencingService:
                 {
                     "type": "text",
                     "text": (
-                        f"Weapon & Ruleset: Youth Women's Foil under USA Fencing right-of-way rules.\n"
+                        f"Weapon & Ruleset: {weapon_label} under USA Fencing right-of-way rules.\n"
                         f"Tournament / Round: {metadata.get('tournament_event', 'Tournament Bout')}\n"
                         f"Bout Date: {metadata.get('bout_date', '')}\n"
                         f"Fencer Side at Start: {metadata.get('fencer_side') or 'Auto'} | "

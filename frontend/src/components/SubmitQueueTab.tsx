@@ -28,6 +28,7 @@ import {
   validateScoreProgression,
 } from "../scoreValidation";
 import {
+  buildFencerOptions,
   parseOpponentName,
   sortOpponentsByLastName,
   type AnalysisJob,
@@ -102,12 +103,8 @@ function GooglePhotosPinwheel({ className = "w-5 h-5" }: { className?: string })
   );
 }
 
-const PRIMARY_FENCERS = [
-  { value: "Natalie Kim", label: "Natalie" },
-  { value: "Rylie Kim", label: "Rylie" },
-] as const;
-
 export function SubmitQueueTab({
+  fencers,
   opponents,
   jobs,
   onRefreshOpponents,
@@ -115,15 +112,23 @@ export function SubmitQueueTab({
   onOpenBout,
   onOpenOpponent,
 }: SubmitQueueTabProps) {
+  const fencerOptions = useMemo(() => buildFencerOptions(fencers), [fencers]);
+
   const [fencerName, setFencerName] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem("kf_fencer_submit");
-      if (PRIMARY_FENCERS.some((f) => f.value === saved) && saved) return saved;
+      if (saved && fencerOptions.some((f) => f.value === saved)) return saved;
     } catch {
       // ignore storage errors
     }
-    return PRIMARY_FENCERS[0].value;
+    return fencerOptions[0]?.value ?? "Natalie Kim";
   });
+
+  useEffect(() => {
+    if (fencerOptions.length > 0 && !fencerOptions.some((f) => f.value === fencerName)) {
+      setFencerName(fencerOptions[0].value);
+    }
+  }, [fencerOptions, fencerName]);
 
   useEffect(() => {
     try {
@@ -641,7 +646,7 @@ export function SubmitQueueTab({
         ) : null}
 
         <div className="space-y-4">
-          {/* Fencer Toggle (Rylie Kim / Natalie Kim) */}
+          {/* Fencer Toggle */}
           <div>
             <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
               Fencer
@@ -649,9 +654,9 @@ export function SubmitQueueTab({
             <div
               role="radiogroup"
               aria-label="Select fencer"
-              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-slate-200 bg-slate-100"
+              className="grid grid-flow-col auto-cols-fr gap-1.5 p-1 rounded-xl border border-slate-200 bg-slate-100"
             >
-              {PRIMARY_FENCERS.map((f) => {
+              {fencerOptions.map((f) => {
                 const active = fencerName === f.value;
                 return (
                   <button

@@ -100,19 +100,23 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        def _init_sqlite() -> None:
+            if isinstance(app_repo, SQLiteFencingRepository):
+                app_repo.init_db(
+                    default_fencers=app_settings.default_fencers,
+                    default_club=app_settings.default_club,
+                    default_weapon=app_settings.default_weapon,
+                )
+            else:
+                app_repo.init_db()
+
         if gcs_sync is not None and isinstance(app_repo, SQLiteFencingRepository):
             gcs_sync.download_if_exists()
             app_repo.set_on_write(gcs_sync.schedule_upload)
-            gcs_sync.run_without_upload(app_repo.init_db)
-            if app_settings.default_fencers:
-                gcs_sync.run_without_upload(
-                    lambda: app_repo.seed_extra_fencers(app_settings.default_fencers)
-                )
+            gcs_sync.run_without_upload(_init_sqlite)
             gcs_sync.upload_snapshot()
         else:
-            app_repo.init_db()
-            if isinstance(app_repo, SQLiteFencingRepository) and app_settings.default_fencers:
-                app_repo.seed_extra_fencers(app_settings.default_fencers)
+            _init_sqlite()
         saved_settings = app_repo.get_app_settings()
         if saved_settings.get("gemini_video_fps"):
             try:
@@ -130,7 +134,7 @@ def create_app(
                 gcs_sync.flush(force=True)
 
     app = FastAPI(
-        title="Kim Fencing Video Analyzer",
+        title=app_settings.app_name,
         version="1.0.0",
         lifespan=lifespan,
     )
@@ -146,7 +150,15 @@ def create_app(
 
     app.include_router(auth_router)
 
-    # --- Health ---
+    # --- Public Config & Health ---
+
+    @app.get("/api/config")
+    async def public_config() -> dict[str, Any]:
+        return {
+            "app_name": app_settings.app_name,
+            "default_club": app_settings.default_club,
+            "default_weapon": app_settings.default_weapon,
+        }
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -171,12 +183,14 @@ def create_app(
         payload: FencerCreateInput,
         _user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
     ) -> dict[str, Any]:
         fencer = current_repo.create_fencer(
             name=payload.name,
             handedness=payload.handedness,
-            club=payload.club,
-            age_categories=payload.age_categories,
+            weapon=payload.weapon or current_settings.default_weapon,
+            club=payload.club.strip() or current_settings.default_club,
+            age_categories=payload.age_categories.strip() or payload.weapon or current_settings.default_weapon,
             focus_areas=payload.focus_areas,
         )
         return {"fencer": fencer}
@@ -193,6 +207,18 @@ def create_app(
         if not updated:
             raise HTTPException(status_code=404, detail="Fencer not found.")
         return {"fencer": updated}
+
+    @app.delete("/api/fencers/{fencer_id}")
+    async def delete_fencer(
+        fencer_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        ok, err = current_repo.delete_fencer(fencer_id)
+        if not ok:
+            status = 404 if err == "Fencer not found." else 400
+            raise HTTPException(status_code=status, detail=err)
+        return {"deleted": True, "fencer_id": fencer_id}
 
     # --- Google Photos Picker Workflow ---
 
@@ -826,7 +852,9 @@ def create_app(
             settings=current_settings,
             http_client=current_http,
         )
-        subject, plain_text, html_body = render_bout_report_email(bout)
+        subject, plain_text, html_body = render_bout_report_email(
+            bout, app_name=current_settings.app_name
+        )
         try:
             await send_gmail_html(
                 http_client=current_http,
@@ -1004,7 +1032,9 @@ def create_app(
             settings=current_settings,
             http_client=current_http,
         )
-        subject, plain_text, html_body = render_scouting_report_email(card)
+        subject, plain_text, html_body = render_scouting_report_email(
+            card, app_name=current_settings.app_name
+        )
         try:
             await send_gmail_html(
                 http_client=current_http,

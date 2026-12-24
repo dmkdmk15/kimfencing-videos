@@ -95,6 +95,9 @@ class Settings:
     cookie_secure_override: Optional[bool] = None
     gcs_bucket: str = ""
     gcs_db_object: str = "db/kimfencing.db"
+    app_name: str = "Kim Fencing Video Analyzer"
+    default_club: str = "Maximum Fencing Club"
+    default_weapon: str = "Women's Foil"
 
     @classmethod
     def from_env(cls, base_dir: Optional[Path] = None) -> "Settings":
@@ -152,6 +155,10 @@ class Settings:
 
         gcs_bucket = os.environ.get("GCS_BUCKET", "").strip()
         gcs_db_object = os.environ.get("GCS_DB_OBJECT", "db/kimfencing.db").strip() or "db/kimfencing.db"
+        app_name = os.environ.get("APP_NAME", "Kim Fencing Video Analyzer").strip() or "Kim Fencing Video Analyzer"
+        default_club = os.environ.get("DEFAULT_CLUB", "Maximum Fencing Club").strip() or "Maximum Fencing Club"
+        raw_weapon = os.environ.get("DEFAULT_WEAPON", "Women's Foil").strip()
+        default_weapon = raw_weapon if raw_weapon in {"Women's Foil", "Men's Foil"} else "Women's Foil"
 
         return cls(
             google_client_id=os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
@@ -170,4 +177,7 @@ class Settings:
             cookie_secure_override=cookie_secure_override,
             gcs_bucket=gcs_bucket,
             gcs_db_object=gcs_db_object,
+            app_name=app_name,
+            default_club=default_club,
+            default_weapon=default_weapon,
         )

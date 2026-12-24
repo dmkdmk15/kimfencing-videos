@@ -3,20 +3,29 @@ import { CrossedFoilsIcon } from "./CrossedFoilsIcon";
 
 interface LoginScreenProps {
   authError?: string | null;
+  appName?: string;
 }
 
-export function LoginScreen({ authError }: LoginScreenProps) {
+export function LoginScreen({
+  authError,
+  appName = "Kim Fencing Video Analyzer",
+}: LoginScreenProps) {
+  const subtitle =
+    appName === "Kim Fencing Video Analyzer"
+      ? "Video Analysis Tool for the Kim Sisters"
+      : "Foil Bout Video Analysis & Scouting";
+
   return (
     <main className="min-h-screen bg-strip-bg flex items-center justify-center px-5 py-12">
       <section className="w-full max-w-sm bg-white border border-strip-hairline rounded-2xl shadow-sm px-7 py-9 sm:px-8 sm:py-10 text-center">
         <CrossedFoilsIcon className="mx-auto mb-5 w-14 h-14 text-slate-900" />
 
         <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-          Kim Fencing Video Analyzer
+          {appName}
         </h1>
 
         <p className="mt-2 text-sm text-slate-500 mb-7">
-          Video Analysis Tool for the Kim Sisters
+          {subtitle}
         </p>
 
         {authError ? (
@@ -60,10 +69,15 @@ export function LoginScreen({ authError }: LoginScreenProps) {
 
 interface ForbiddenScreenProps {
   email?: string | null;
+  appName?: string;
   onResetAccount: () => Promise<void>;
 }
 
-export function ForbiddenScreen({ email, onResetAccount }: ForbiddenScreenProps) {
+export function ForbiddenScreen({
+  email,
+  appName = "Kim Fencing Video Analyzer",
+  onResetAccount,
+}: ForbiddenScreenProps) {
   return (
     <main className="min-h-screen bg-strip-bg flex items-center justify-center px-4 py-10">
       <section className="w-full max-w-md bg-white border border-rose-200 rounded-2xl shadow-sm p-7 sm:p-8">
@@ -82,7 +96,7 @@ export function ForbiddenScreen({ email, onResetAccount }: ForbiddenScreenProps)
         </div>
 
         <p className="text-sm leading-relaxed text-slate-600 mb-4">
-          Access to the Kim Fencing Video Analyzer is restricted to approved family
+          Access to {appName} is restricted to approved family
           emails configured in <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">ALLOWED_EMAILS</code>.
         </p>
 

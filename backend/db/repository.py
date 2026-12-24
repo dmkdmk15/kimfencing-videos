@@ -142,10 +142,12 @@ class FencingRepositoryProtocol(Protocol):
         *,
         name: str,
         handedness: str,
+        weapon: str = "Women's Foil",
         club: str,
         age_categories: str,
         focus_areas: str,
     ) -> dict[str, Any]: ...
+    def delete_fencer(self, fencer_id: int) -> tuple[bool, str]: ...
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
     def list_opponents(self, query: str = "") -> list[dict[str, Any]]: ...
     def list_scouting_reports(
@@ -275,7 +277,12 @@ class SQLiteFencingRepository:
         if had_changes and self._on_write is not None:
             self._on_write()
 
-    def init_db(self) -> None:
+    def init_db(
+        self,
+        default_fencers: Optional[list[str]] = None,
+        default_club: str = "Maximum Fencing Club",
+        default_weapon: str = "Women's Foil",
+    ) -> None:
         with self._connect() as conn:
             if str(self.db_path) != ":memory:":
                 conn.execute("PRAGMA journal_mode = WAL;")
@@ -298,6 +305,7 @@ class SQLiteFencingRepository:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
                     handedness TEXT NOT NULL DEFAULT 'Right',
+                    weapon TEXT NOT NULL DEFAULT 'Women''s Foil',
                     club TEXT NOT NULL DEFAULT 'Maximum Fencing Club',
                     age_categories TEXT NOT NULL DEFAULT '',
                     focus_areas TEXT NOT NULL DEFAULT '',
@@ -542,24 +550,60 @@ class SQLiteFencingRepository:
                     (clean_profile, clean_evolution, clean_worked, clean_traps, clean_plan, row["id"]),
                 )
 
-            now = utcnow_iso()
-            for seed in DEFAULT_FENCER_SEEDS:
+            fencer_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(fencers)").fetchall()
+            }
+            if "weapon" not in fencer_cols:
                 conn.execute(
-                    """
-                    INSERT OR IGNORE INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        seed["name"],
-                        seed["handedness"],
-                        seed["club"],
-                        seed["age_categories"],
-                        seed["focus_areas"],
-                        now,
-                    ),
+                    "ALTER TABLE fencers ADD COLUMN weapon TEXT NOT NULL DEFAULT 'Women''s Foil'"
                 )
 
-    def seed_extra_fencers(self, names: list[str]) -> None:
+            now = utcnow_iso()
+            existing_fencer_count = int(
+                conn.execute("SELECT COUNT(*) FROM fencers").fetchone()[0]
+            )
+            seed_by_name = {s["name"].lower(): s for s in DEFAULT_FENCER_SEEDS}
+            if existing_fencer_count == 0:
+                names_to_seed = (
+                    [n.strip() for n in default_fencers if n.strip()]
+                    if default_fencers is not None
+                    else [s["name"] for s in DEFAULT_FENCER_SEEDS]
+                )
+                for name in names_to_seed:
+                    seed = seed_by_name.get(name.lower())
+                    if seed:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO fencers (name, handedness, weapon, club, age_categories, focus_areas, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                seed["name"],
+                                seed["handedness"],
+                                "Women's Foil",
+                                seed["club"],
+                                seed["age_categories"],
+                                seed["focus_areas"],
+                                now,
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO fencers (name, handedness, weapon, club, age_categories, focus_areas, created_at)
+                            VALUES (?, 'Right', ?, ?, ?, '', ?)
+                            """,
+                            (name, default_weapon, default_club, default_weapon, now),
+                        )
+
+    def seed_extra_fencers(
+        self,
+        names: list[str],
+        *,
+        default_club: str = "Maximum Fencing Club",
+        default_weapon: str = "Women's Foil",
+    ) -> None:
         now = utcnow_iso()
         with self._connect() as conn:
             for raw_name in names:
@@ -568,10 +612,10 @@ class SQLiteFencingRepository:
                     continue
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
-                    VALUES (?, 'Right', 'Maximum Fencing Club', 'Women''s Foil', '', ?)
+                    INSERT OR IGNORE INTO fencers (name, handedness, weapon, club, age_categories, focus_areas, created_at)
+                    VALUES (?, 'Right', ?, ?, ?, '', ?)
                     """,
-                    (name, now),
+                    (name, default_weapon, default_club, default_weapon, now),
                 )
 
     # --- User Sessions ---
@@ -683,12 +727,14 @@ class SQLiteFencingRepository:
         *,
         name: str,
         handedness: str,
+        weapon: str = "Women's Foil",
         club: str,
         age_categories: str,
         focus_areas: str,
     ) -> dict[str, Any]:
         now = utcnow_iso()
         cleaned = name.strip()
+        clean_weapon = weapon.strip() if weapon.strip() in {"Women's Foil", "Men's Foil"} else "Women's Foil"
         with self._connect() as conn:
             existing = conn.execute(
                 "SELECT * FROM fencers WHERE LOWER(name) = LOWER(?)",
@@ -698,16 +744,16 @@ class SQLiteFencingRepository:
                 return dict(existing)
             cursor = conn.execute(
                 """
-                INSERT INTO fencers (name, handedness, club, age_categories, focus_areas, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO fencers (name, handedness, weapon, club, age_categories, focus_areas, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (cleaned, handedness, club.strip(), age_categories.strip(), focus_areas.strip(), now),
+                (cleaned, handedness, clean_weapon, club.strip(), age_categories.strip(), focus_areas.strip(), now),
             )
             row = conn.execute("SELECT * FROM fencers WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)
 
     def update_fencer(self, fencer_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
-        allowed = {"handedness", "club", "age_categories", "focus_areas"}
+        allowed = {"handedness", "weapon", "club", "age_categories", "focus_areas"}
         set_clauses: list[str] = []
         params: list[Any] = []
         for field_name, val in updates.items():
@@ -728,6 +774,28 @@ class SQLiteFencingRepository:
                 )
             row = conn.execute("SELECT * FROM fencers WHERE id = ?", (fencer_id,)).fetchone()
             return dict(row) if row else None
+
+    def delete_fencer(self, fencer_id: int) -> tuple[bool, str]:
+        with self._connect() as conn:
+            existing = conn.execute("SELECT * FROM fencers WHERE id = ?", (fencer_id,)).fetchone()
+            if not existing:
+                return False, "Fencer not found."
+            total_fencers = int(conn.execute("SELECT COUNT(*) FROM fencers").fetchone()[0])
+            if total_fencers <= 1:
+                return False, "Cannot delete the last remaining fencer."
+            bout_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM bouts WHERE LOWER(fencer_name) = LOWER(?)",
+                    (existing["name"],),
+                ).fetchone()[0]
+            )
+            if bout_count > 0:
+                return (
+                    False,
+                    f"Cannot delete {existing['name']} while {bout_count} bout(s) are logged under their name.",
+                )
+            conn.execute("DELETE FROM fencers WHERE id = ?", (fencer_id,))
+            return True, ""
 
     # --- Opponents ---
 

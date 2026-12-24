@@ -13,6 +13,7 @@ import {
 import {
   ApiError,
   getAuthMe,
+  getPublicConfig,
   listFencers,
   listJobs,
   listOpponents,
@@ -26,7 +27,7 @@ import { FencerProfilesModal } from "./components/FencerProfilesModal";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
-import type { AnalysisJob, AuthUser, Fencer, OpponentSummary } from "./types";
+import type { AnalysisJob, AuthUser, Fencer, OpponentSummary, PublicAppConfig } from "./types";
 
 type ActiveTab = "submit" | "library" | "dashboard" | "dossiers";
 
@@ -67,7 +68,30 @@ export function App() {
   const [activeSettingsModal, setActiveSettingsModal] = useState<
     "costs" | "fencers" | "analysis" | null
   >(null);
+  const [appConfig, setAppConfig] = useState<PublicAppConfig>({
+    app_name: "Kim Fencing Video Analyzer",
+    default_club: "Maximum Fencing Club",
+    default_weapon: "Women's Foil",
+  });
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getPublicConfig()
+      .then((cfg) => {
+        if (!active) return;
+        setAppConfig(cfg);
+        if (cfg.app_name) {
+          document.title = cfg.app_name;
+        }
+      })
+      .catch(() => {
+        // fallback to default branding
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -217,17 +241,23 @@ export function App() {
   if (authState === "loading") {
     return (
       <div className="min-h-screen bg-strip-bg flex items-center justify-center text-sm font-medium text-slate-600">
-        Loading Kim Fencing Video Analyzer...
+        Loading {appConfig.app_name}...
       </div>
     );
   }
 
   if (authState === "forbidden") {
-    return <ForbiddenScreen email={forbiddenEmail} onResetAccount={handleLogout} />;
+    return (
+      <ForbiddenScreen
+        email={forbiddenEmail}
+        appName={appConfig.app_name}
+        onResetAccount={handleLogout}
+      />
+    );
   }
 
   if (authState === "unauth" || !user) {
-    return <LoginScreen authError={authErrorParam} />;
+    return <LoginScreen authError={authErrorParam} appName={appConfig.app_name} />;
   }
 
   const tabs: { id: ActiveTab; label: string; shortLabel: string; icon: typeof PlusCircle }[] = [
@@ -363,6 +393,8 @@ export function App() {
       {activeSettingsModal === "fencers" ? (
         <FencerProfilesModal
           fencers={fencers}
+          defaultClub={appConfig.default_club}
+          defaultWeapon={appConfig.default_weapon}
           onRefreshFencers={refreshFencers}
           onClose={() => setActiveSettingsModal(null)}
         />

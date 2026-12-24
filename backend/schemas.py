@@ -353,13 +353,15 @@ class BoutMetadataInput(BaseModel):
 class FencerCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     handedness: Literal["Right", "Left"] = "Right"
-    club: str = Field(default="Maximum Fencing Club", max_length=120)
-    age_categories: str = Field(default="Youth Women's Foil", max_length=120)
+    weapon: Literal["Women's Foil", "Men's Foil"] = "Women's Foil"
+    club: str = Field(default="", max_length=120)
+    age_categories: str = Field(default="", max_length=120)
     focus_areas: str = Field(default="", max_length=2000)
 
 
 class FencerPatchInput(BaseModel):
     handedness: Optional[Literal["Right", "Left"]] = None
+    weapon: Optional[Literal["Women's Foil", "Men's Foil"]] = None
     club: Optional[str] = Field(default=None, max_length=120)
     age_categories: Optional[str] = Field(default=None, max_length=120)
     focus_areas: Optional[str] = Field(default=None, max_length=2000)

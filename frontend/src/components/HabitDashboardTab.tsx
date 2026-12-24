@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { getDashboardMetrics } from "../api";
 import {
+  buildFencerOptions,
   formatEnumLabel,
   getHabitDescription,
   type DashboardMetrics,
@@ -23,21 +24,24 @@ const TIMEFRAMES: { value: "recent" | "30d" | "90d" | "season" | "all"; label: s
   { value: "all", label: "All Time" },
 ];
 
-const FENCER_TOGGLE_OPTIONS = [
-  { value: "Natalie Kim", label: "Natalie" },
-  { value: "Rylie Kim", label: "Rylie" },
-] as const;
+export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
+  const fencerOptions = useMemo(() => buildFencerOptions(fencers), [fencers]);
 
-export function HabitDashboardTab(_props: HabitDashboardTabProps) {
   const [selectedFencer, setSelectedFencer] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem("kf_fencer_dashboard");
-      if (FENCER_TOGGLE_OPTIONS.some((opt) => opt.value === saved) && saved) return saved;
+      if (saved && fencerOptions.some((opt) => opt.value === saved)) return saved;
     } catch {
       // ignore storage errors
     }
-    return FENCER_TOGGLE_OPTIONS[0].value;
+    return fencerOptions[0]?.value ?? "Natalie Kim";
   });
+
+  useEffect(() => {
+    if (fencerOptions.length > 0 && !fencerOptions.some((opt) => opt.value === selectedFencer)) {
+      setSelectedFencer(fencerOptions[0].value);
+    }
+  }, [fencerOptions, selectedFencer]);
 
   useEffect(() => {
     try {
@@ -93,9 +97,9 @@ export function HabitDashboardTab(_props: HabitDashboardTabProps) {
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
-              className="col-span-5 grid grid-cols-2 gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
+              className="col-span-5 grid grid-flow-col auto-cols-fr gap-1 p-1 h-[42px] rounded-xl border border-slate-200 bg-slate-100"
             >
-              {FENCER_TOGGLE_OPTIONS.map((opt) => (
+              {fencerOptions.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"

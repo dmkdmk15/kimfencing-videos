@@ -14,6 +14,7 @@ import {
   listScoutingReports,
 } from "../api";
 import {
+  buildFencerOptions,
   formatEnumLabel,
   type Fencer,
   type OpponentScoutingCard,
@@ -106,29 +107,45 @@ function formatFirstName(fullName: string): string {
   return trimmed.split(/\s+/)[0] ?? trimmed;
 }
 
-const FENCER_FILTER_OPTIONS = [
-  { value: "Natalie Kim", label: "Natalie" },
-  { value: "Rylie Kim", label: "Rylie" },
-  { value: "", label: "Both" },
-] as const;
-
 export function OpponentDossiersTab({
+  fencers,
   opponents,
   selectedOpponentId,
   selectedOpponentFencer,
   onSelectOpponent,
   onOpenBout,
 }: OpponentDossiersTabProps) {
+  const fencerFilterOptions = useMemo(() => {
+    const base = buildFencerOptions(fencers);
+    if (base.length <= 1) return base;
+    return [
+      ...base,
+      { value: "", label: base.length === 2 ? "Both" : "All" },
+    ];
+  }, [fencers]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [fencerFilter, setFencerFilter] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem("kf_fencer_dossiers");
-      if (saved === "Natalie Kim" || saved === "Rylie Kim" || saved === "") return saved;
+      if (saved !== null && (saved === "" || fencerFilterOptions.some((o) => o.value === saved))) {
+        return saved;
+      }
     } catch {
       // ignore storage errors
     }
     return "";
   });
+
+  useEffect(() => {
+    if (
+      fencerFilter !== "" &&
+      fencerFilterOptions.length > 0 &&
+      !fencerFilterOptions.some((o) => o.value === fencerFilter)
+    ) {
+      setFencerFilter("");
+    }
+  }, [fencerFilterOptions, fencerFilter]);
 
   useEffect(() => {
     try {
@@ -573,10 +590,11 @@ export function OpponentDossiersTab({
             <div
               role="radiogroup"
               aria-label="Filter by fencer"
-              className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
+              className="grid grid-flow-col auto-cols-fr gap-1 p-1 rounded-xl border border-slate-200 bg-slate-100"
             >
-              {FENCER_FILTER_OPTIONS.map((opt) => {
-                const active = fencerFilter === opt.value;
+              {fencerFilterOptions.map((opt) => {
+                const active =
+                  fencerFilterOptions.length === 1 || fencerFilter === opt.value;
                 return (
                   <button
                     key={opt.label}
