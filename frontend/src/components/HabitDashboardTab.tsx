@@ -116,7 +116,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                 className={`h-7 px-2 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                   selectedFencer === opt.value
                     ? "bg-[#131a2d] text-white shadow-sm"
-                    : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                    : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                 }`}
               >
                 {opt.label}
@@ -139,7 +139,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                   className={`h-7 px-1.5 sm:px-2.5 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap transition ${
                     isActive
                       ? "bg-[#131a2d] text-white shadow-sm"
-                      : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                      : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                   }`}
                 >
                   <span className="sm:hidden">{tf.shortLabel}</span>
@@ -230,7 +230,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       opponentHandedness === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                        : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                     }`}
                   >
                     {opt.label}
@@ -259,7 +259,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       boutType === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                        : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                     }`}
                   >
                     {opt.label}
@@ -288,7 +288,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       boutOutcome === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                        : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                     }`}
                   >
                     {opt.label}
