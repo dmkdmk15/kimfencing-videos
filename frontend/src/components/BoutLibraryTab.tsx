@@ -5,14 +5,17 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Loader2,
   Mail,
   Pencil,
+  Play,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
   UserCheck,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -33,8 +36,10 @@ import {
   ACTION_TYPE_OPTIONS,
   BOUT_PHASES,
   buildFencerOptions,
+  buildGooglePhotosSearchUrl,
   HABIT_TAG_OPTIONS,
   parseOpponentName,
+  parseTimestampToSeconds,
   sortOpponentsByLastName,
   STRIP_ZONES,
   TARGET_LINE_OPTIONS,
@@ -185,6 +190,36 @@ export function BoutLibraryTab({
   const [resynthesizing, setResynthesizing] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [showTouchLog, setShowTouchLog] = useState<boolean>(false);
+  const [activeVideoClip, setActiveVideoClip] = useState<number>(1);
+  const [showVideoPlayer, setShowVideoPlayer] = useState<boolean>(true);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoSectionRef = useRef<HTMLDivElement | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setActiveVideoClip(1);
+    pendingSeekRef.current = null;
+  }, [selectedBoutId]);
+
+  function handleJumpToTouch(touch: TouchRecord) {
+    const clipCount = boutDetail?.video_clip_count ?? 0;
+    if (clipCount <= 0) return;
+    const targetClip = Math.min(Math.max(1, touch.period || 1), clipCount);
+    const targetSeconds = Math.max(0, parseTimestampToSeconds(touch.timestamp) - 3);
+    setShowVideoPlayer(true);
+
+    if (targetClip !== activeVideoClip) {
+      pendingSeekRef.current = targetSeconds;
+      setActiveVideoClip(targetClip);
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = targetSeconds;
+      void videoRef.current.play().catch(() => {});
+    } else {
+      pendingSeekRef.current = targetSeconds;
+    }
+
+    videoSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 
   // Inline metadata editing state
   const [editingMeta, setEditingMeta] = useState<boolean>(false);
@@ -449,6 +484,36 @@ export function BoutLibraryTab({
 
           {boutDetail ? (
             <div className="flex flex-wrap items-center gap-2">
+              {boutDetail.clip_filenames && boutDetail.clip_filenames.length > 0 ? (
+                boutDetail.clip_filenames.length === 1 ? (
+                  <a
+                    href={buildGooglePhotosSearchUrl(boutDetail.clip_filenames[0])}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition"
+                  >
+                    <Video className="w-3.5 h-3.5 text-sky-600" />
+                    Google Photos
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </a>
+                ) : (
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                    <Video className="w-3.5 h-3.5 text-sky-600 mr-0.5" />
+                    <span className="hidden sm:inline text-slate-500 mr-0.5">Photos:</span>
+                    {boutDetail.clip_filenames.map((fname, idx) => (
+                      <a
+                        key={`${fname}-${idx}`}
+                        href={buildGooglePhotosSearchUrl(fname)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-800 hover:bg-sky-100 font-mono text-[11px] font-bold transition"
+                      >
+                        P{idx + 1}
+                      </a>
+                    ))}
+                  </div>
+                )
+              ) : null}
               <button
                 type="button"
                 disabled={sendingEmail}
@@ -938,6 +1003,90 @@ export function BoutLibraryTab({
               </div>
             </section>
 
+            {/* Built-in Bout Video Player (for bouts with persisted GCS clips) */}
+            {(boutDetail.video_clip_count ?? 0) > 0 ? (
+              <section
+                ref={videoSectionRef}
+                className="bg-white border border-strip-hairline rounded-2xl shadow-sm overflow-hidden"
+              >
+                <div className="px-5 py-3.5 sm:px-6 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Video className="w-4 h-4 text-sky-600" />
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Bout Video</h3>
+                      <p className="text-[11px] text-slate-500">
+                        Tap any play icon in the Touch Log below to jump 3s before that touch
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(boutDetail.video_clip_count ?? 0) > 1 ? (
+                      <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85">
+                        {Array.from({ length: boutDetail.video_clip_count ?? 0 }, (_, idx) => {
+                          const clipNum = idx + 1;
+                          const active = activeVideoClip === clipNum;
+                          return (
+                            <button
+                              key={clipNum}
+                              type="button"
+                              onClick={() => {
+                                pendingSeekRef.current = null;
+                                setActiveVideoClip(clipNum);
+                                setShowVideoPlayer(true);
+                              }}
+                              className={`h-7 px-2.5 rounded-md text-xs font-semibold transition ${
+                                active
+                                  ? "bg-[#131a2d] text-white shadow-sm"
+                                  : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
+                              }`}
+                            >
+                              P{clipNum}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setShowVideoPlayer((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                    >
+                      {showVideoPlayer ? (
+                        <>
+                          Hide <ChevronUp className="w-3.5 h-3.5" />
+                        </>
+                      ) : (
+                        <>
+                          Show <ChevronDown className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                {showVideoPlayer ? (
+                  <div className="px-4 pb-4 sm:px-6 sm:pb-5">
+                    <video
+                      ref={videoRef}
+                      key={`${boutDetail.id}-clip-${activeVideoClip}`}
+                      src={`/api/bouts/${boutDetail.id}/video/${activeVideoClip}`}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        if (pendingSeekRef.current !== null) {
+                          const seekTo = pendingSeekRef.current;
+                          pendingSeekRef.current = null;
+                          e.currentTarget.currentTime = seekTo;
+                          void e.currentTarget.play().catch(() => {});
+                        }
+                      }}
+                      className="w-full max-h-[420px] rounded-xl bg-black"
+                    />
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
             {/* Collapsible Touch-by-Touch Editable Log (hidden by default) */}
             <section className="bg-white border border-strip-hairline rounded-2xl shadow-sm overflow-hidden">
               <div className="w-full px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
@@ -1005,6 +1154,11 @@ export function BoutLibraryTab({
                       touch={touch}
                       saving={savingTouchId === touch.id}
                       onSave={(updates) => handleTouchUpdate(touch, updates)}
+                      onJumpToVideo={
+                        (boutDetail.video_clip_count ?? 0) > 0
+                          ? () => handleJumpToTouch(touch)
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -1040,7 +1194,7 @@ export function BoutLibraryTab({
                   className={`h-7 px-2.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     active
                       ? "bg-[#131a2d] text-white shadow-sm"
-                      : "text-slate-700 hover:text-slate-950"
+                      : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                   }`}
                 >
                   {opt.label}
@@ -1280,6 +1434,50 @@ export function BoutLibraryTab({
                           <AlertTriangle className="w-3 h-3" /> {bout.verification_count} verify
                         </span>
                       ) : null}
+                      {bout.clip_filenames && bout.clip_filenames.length > 0 ? (
+                        bout.clip_filenames.length === 1 ? (
+                          <a
+                            href={buildGooglePhotosSearchUrl(bout.clip_filenames[0])}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title={`Open ${bout.clip_filenames[0]} in Google Photos`}
+                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 transition"
+                          >
+                            <Video className="w-3 h-3" />
+                            Photos
+                            <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                          </a>
+                        ) : (
+                          <span
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800"
+                          >
+                            <Video className="w-3 h-3 shrink-0" />
+                            {bout.clip_filenames.map((fname, idx) => (
+                              <a
+                                key={`${fname}-${idx}`}
+                                href={buildGooglePhotosSearchUrl(fname)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Open Period ${idx + 1} (${fname}) in Google Photos`}
+                                className="px-1 rounded bg-white/80 hover:bg-sky-200/70 font-mono text-[10px] font-bold text-sky-900 transition"
+                              >
+                                P{idx + 1}
+                              </a>
+                            ))}
+                          </span>
+                        )
+                      ) : null}
+                      {(bout.video_clip_count ?? 0) > 0 ? (
+                        <span
+                          title="Compressed video saved for in-app playback"
+                          className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          Video
+                        </span>
+                      ) : null}
                       <button
                         type="button"
                         disabled={deletingBoutId === bout.id}
@@ -1346,9 +1544,10 @@ interface TouchEditorRowProps {
   touch: TouchRecord;
   saving: boolean;
   onSave: (updates: TouchPatchUpdates) => Promise<void>;
+  onJumpToVideo?: () => void;
 }
 
-function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
+function TouchEditorRow({ touch, saving, onSave, onJumpToVideo }: TouchEditorRowProps) {
   const [timestampDraft, setTimestampDraft] = useState(touch.timestamp);
   const [scoreBeforeDraft, setScoreBeforeDraft] = useState(touch.score_before ?? "");
   const [oppTendencyDraft, setOppTendencyDraft] = useState(touch.opp_tendency ?? "");
@@ -1459,6 +1658,18 @@ function TouchEditorRow({ touch, saving, onSave }: TouchEditorRowProps) {
             }}
             className="h-7 w-[54px] shrink-0 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600"
           />
+
+          {onJumpToVideo ? (
+            <button
+              type="button"
+              onClick={onJumpToVideo}
+              title={`Play video at ${touch.timestamp}`}
+              aria-label={`Play video at ${touch.timestamp}`}
+              className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-md bg-[#131a2d] text-white hover:bg-sky-700 transition"
+            >
+              <Play className="w-3 h-3 fill-current" />
+            </button>
+          ) : null}
 
           <div className="inline-flex shrink-0 items-center rounded-md border border-slate-300 bg-white overflow-hidden h-7">
             <span className="px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border-r border-slate-200 h-full flex items-center">

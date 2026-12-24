@@ -9,7 +9,7 @@ from typing import Any, AsyncIterator, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.auth import (
@@ -820,6 +820,8 @@ def create_app(
         fencer_name = bout["fencer_name"]
         if not current_repo.delete_bout(bout_id):
             raise HTTPException(status_code=404, detail="Bout not found.")
+        if gcs_sync is not None:
+            await asyncio.to_thread(gcs_sync.delete_bout_videos, bout_id)
         dossier_action = "none"
         try:
             dossier_action = await current_pipeline.reconcile_opponent_dossier_after_bout_delete(
@@ -833,6 +835,87 @@ def create_app(
                 exc,
             )
         return {"ok": True, "dossier_action": dossier_action}
+
+    @app.get("/api/bouts/{bout_id}/video/{clip_index}")
+    async def stream_bout_video(
+        bout_id: str,
+        clip_index: int,
+        request: Request,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> Response:
+        if gcs_sync is None:
+            raise HTTPException(status_code=404, detail="Video playback requires GCS storage.")
+        bout = current_repo.get_bout(bout_id)
+        if not bout:
+            raise HTTPException(status_code=404, detail="Bout not found.")
+        video_paths: list[str] = bout.get("video_gcs_paths") or []
+        if clip_index < 1 or clip_index > len(video_paths):
+            raise HTTPException(status_code=404, detail="Video clip not found for this bout.")
+        object_name = video_paths[clip_index - 1]
+        blob = await asyncio.to_thread(gcs_sync.get_video_blob, object_name)
+        if blob is None or not blob.size:
+            raise HTTPException(status_code=404, detail="Stored video clip is no longer available.")
+
+        total_size = int(blob.size)
+        range_header = request.headers.get("range", "").strip()
+        chunk_cap = 2 * 1024 * 1024  # 2 MiB per range response for snappy mobile seeking
+
+        if range_header.startswith("bytes="):
+            spec = range_header[len("bytes="):].split(",", 1)[0].strip()
+            start_str, _, end_str = spec.partition("-")
+            try:
+                if start_str:
+                    start = int(start_str)
+                    end = int(end_str) if end_str else min(start + chunk_cap - 1, total_size - 1)
+                else:
+                    suffix = int(end_str)
+                    start = max(0, total_size - suffix)
+                    end = total_size - 1
+            except ValueError as exc:
+                raise HTTPException(status_code=416, detail="Invalid Range header.") from exc
+            if start < 0 or start >= total_size or end < start:
+                raise HTTPException(
+                    status_code=416,
+                    detail="Requested range not satisfiable.",
+                    headers={"Content-Range": f"bytes */{total_size}"},
+                )
+            end = min(end, start + chunk_cap - 1, total_size - 1)
+            data = await asyncio.to_thread(blob.download_as_bytes, start=start, end=end)
+            headers = {
+                "Content-Range": f"bytes {start}-{end}/{total_size}",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(data)),
+                "Cache-Control": "private, max-age=3600",
+            }
+            return Response(content=data, status_code=206, media_type="video/mp4", headers=headers)
+
+        # No Range header: return initial 2 MiB chunk as 206 or full file if <= 2 MiB
+        if total_size <= chunk_cap:
+            data = await asyncio.to_thread(blob.download_as_bytes)
+            return Response(
+                content=data,
+                status_code=200,
+                media_type="video/mp4",
+                headers={
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": str(len(data)),
+                    "Cache-Control": "private, max-age=3600",
+                },
+            )
+        end = chunk_cap - 1
+        data = await asyncio.to_thread(blob.download_as_bytes, start=0, end=end)
+        return Response(
+            content=data,
+            status_code=206,
+            media_type="video/mp4",
+            headers={
+                "Content-Range": f"bytes 0-{end}/{total_size}",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(data)),
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
 
     @app.post("/api/bouts/{bout_id}/email")
     async def email_bout_report(

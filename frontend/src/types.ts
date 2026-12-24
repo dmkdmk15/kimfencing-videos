@@ -284,6 +284,8 @@ export interface BoutSummary {
   tournament_event: string;
   final_score: string | null;
   bout_date: string;
+  clip_filenames?: string[];
+  video_clip_count?: number;
   bout_summary: string;
   touch_count: number;
   touches_for: number;
@@ -298,6 +300,7 @@ export interface BoutSummary {
 
 export interface BoutDetail extends BoutSummary {
   clip_filenames: string[];
+  video_clip_count?: number;
   what_worked: string[];
   tactical_mistakes: string[];
   execution_errors: string[];
@@ -538,4 +541,18 @@ export function sortOpponentsByLastName<T extends { name: string }>(list: T[]): 
     if (lastCmp !== 0) return lastCmp;
     return pa.firstMiddle.localeCompare(pb.firstMiddle, undefined, { sensitivity: "base" });
   });
+}
+
+export function buildGooglePhotosSearchUrl(rawFilename: string): string {
+  const cleaned = rawFilename.trim().replace(/^clip_\d+_/, "");
+  return `https://photos.google.com/search/${encodeURIComponent(cleaned)}`;
+}
+
+export function parseTimestampToSeconds(timestamp: string): number {
+  const cleaned = timestamp.trim();
+  const parts = cleaned.split(":").map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n) || n < 0)) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
 }

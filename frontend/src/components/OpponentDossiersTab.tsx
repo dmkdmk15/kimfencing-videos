@@ -607,7 +607,7 @@ export function OpponentDossiersTab({
                   className={`h-7 px-2.5 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                     active
                       ? "bg-[#131a2d] text-white shadow-sm"
-                      : "text-slate-700 hover:text-slate-950"
+                      : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                   }`}
                 >
                   {opt.label}
@@ -658,7 +658,7 @@ export function OpponentDossiersTab({
                     className={`h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold transition ${
                       active
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "text-slate-700 hover:text-slate-950"
+                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                     }`}
                   >
                     {opt.label}

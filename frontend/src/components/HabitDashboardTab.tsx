@@ -17,7 +17,7 @@ interface HabitDashboardTabProps {
 }
 
 const TIMEFRAMES: { value: "recent" | "30d" | "season" | "all"; label: string; shortLabel: string }[] = [
-  { value: "recent", label: "Recent", shortLabel: "Recent" },
+  { value: "recent", label: "Latest", shortLabel: "Latest" },
   { value: "30d", label: "30d", shortLabel: "30d" },
   { value: "season", label: "Season", shortLabel: "Season" },
   { value: "all", label: "All Time", shortLabel: "All" },
@@ -116,7 +116,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                 className={`h-7 px-2 sm:px-3 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                   selectedFencer === opt.value
                     ? "bg-[#131a2d] text-white shadow-sm"
-                    : "text-slate-700 hover:text-slate-950"
+                    : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                 }`}
               >
                 {opt.label}
@@ -139,7 +139,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                   className={`h-7 px-1.5 sm:px-2.5 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap transition ${
                     isActive
                       ? "bg-[#131a2d] text-white shadow-sm"
-                      : "text-slate-700 hover:text-slate-950"
+                      : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                   }`}
                 >
                   <span className="sm:hidden">{tf.shortLabel}</span>
@@ -218,7 +218,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85">
                 {(
                   [
-                    { value: "all", label: "All Hands" },
+                    { value: "all", label: "All" },
                     { value: "Right", label: "vs. RH" },
                     { value: "Left", label: "vs. LH" },
                   ] as const
@@ -230,7 +230,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       opponentHandedness === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "text-slate-700 hover:text-slate-950"
+                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                     }`}
                   >
                     {opt.label}
@@ -259,7 +259,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       boutType === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "text-slate-700 hover:text-slate-950"
+                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                     }`}
                   >
                     {opt.label}
@@ -288,7 +288,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     className={`h-7 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition ${
                       boutOutcome === opt.value
                         ? "bg-[#131a2d] text-white shadow-sm"
-                        : "text-slate-700 hover:text-slate-950"
+                        : "bg-[#dbe3f2] text-[#131a2d] hover:bg-[#cbd7ec]"
                     }`}
                   >
                     {opt.label}

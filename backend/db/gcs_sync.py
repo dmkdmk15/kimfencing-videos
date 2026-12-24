@@ -224,3 +224,35 @@ class GcsSqliteSync:
                     pass
         except Exception:
             logger.warning("Failed to clean up staged GCS clips for job %s", job_id, exc_info=True)
+
+    def upload_bout_video(self, bout_id: str, clip_index: int, local_path: Path) -> str:
+        """Persist a compressed 720p bout clip to GCS and return its object name."""
+        object_name = f"videos/{bout_id}/period_{clip_index}.mp4"
+        client = self._get_client()
+        blob = client.bucket(self.bucket_name).blob(object_name)
+        blob.upload_from_filename(str(local_path), content_type="video/mp4")
+        return object_name
+
+    def delete_bout_videos(self, bout_id: str) -> None:
+        """Delete all persisted compressed video clips for a bout from GCS."""
+        if not self.bucket_name:
+            return
+        try:
+            client = self._get_client()
+            bucket = client.bucket(self.bucket_name)
+            for blob in bucket.list_blobs(prefix=f"videos/{bout_id}/"):
+                try:
+                    blob.delete()
+                except Exception:
+                    pass
+        except Exception:
+            logger.warning("Failed to clean up persisted GCS videos for bout %s", bout_id, exc_info=True)
+
+    def get_video_blob(self, object_name: str) -> Any:
+        """Fetch a persisted bout video blob with metadata (size/content_type) populated."""
+        client = self._get_client()
+        blob = client.bucket(self.bucket_name).blob(object_name)
+        if not blob.exists():
+            return None
+        blob.reload()
+        return blob

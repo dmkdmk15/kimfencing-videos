@@ -215,6 +215,7 @@ class FencingRepositoryProtocol(Protocol):
     def update_bout_summary_sections(self, bout_id: str, summary_data: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def delete_bout(self, bout_id: str) -> bool: ...
+    def update_bout_video_paths(self, bout_id: str, video_gcs_paths: list[str]) -> None: ...
     def get_dashboard_metrics(
         self,
         fencer_name: Optional[str] = None,
@@ -374,6 +375,7 @@ class SQLiteFencingRepository:
                     final_score TEXT,
                     bout_date TEXT NOT NULL,
                     clip_filenames_json TEXT NOT NULL DEFAULT '[]',
+                    video_gcs_paths_json TEXT NOT NULL DEFAULT '[]',
                     bout_summary TEXT NOT NULL,
                     what_worked_json TEXT NOT NULL,
                     tactical_mistakes_json TEXT NOT NULL,
@@ -557,6 +559,15 @@ class SQLiteFencingRepository:
             if "weapon" not in fencer_cols:
                 conn.execute(
                     "ALTER TABLE fencers ADD COLUMN weapon TEXT NOT NULL DEFAULT 'Women''s Foil'"
+                )
+
+            bout_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(bouts)").fetchall()
+            }
+            if "video_gcs_paths_json" not in bout_cols:
+                conn.execute(
+                    "ALTER TABLE bouts ADD COLUMN video_gcs_paths_json TEXT NOT NULL DEFAULT '[]'"
                 )
 
             now = utcnow_iso()
@@ -1405,6 +1416,9 @@ class SQLiteFencingRepository:
             execution_touch_errors = sum(
                 1 for t in touches if t["error_type"] in ("execution", "both")
             )
+            video_gcs_paths = json.loads(
+                (row["video_gcs_paths_json"] if "video_gcs_paths_json" in row.keys() else "[]") or "[]"
+            )
             return {
                 "id": row["id"],
                 "job_id": row["job_id"],
@@ -1418,6 +1432,8 @@ class SQLiteFencingRepository:
                 "final_score": row["final_score"],
                 "bout_date": row["bout_date"],
                 "clip_filenames": json.loads(row["clip_filenames_json"] or "[]"),
+                "video_gcs_paths": video_gcs_paths,
+                "video_clip_count": len(video_gcs_paths),
                 "bout_summary": row["bout_summary"],
                 "what_worked": json.loads(row["what_worked_json"] or "[]"),
                 "tactical_mistakes": json.loads(row["tactical_mistakes_json"] or "[]"),
@@ -1599,9 +1615,24 @@ class SQLiteFencingRepository:
             cur = conn.execute("DELETE FROM bouts WHERE id = ?", (bout_id,))
             return cur.rowcount > 0
 
+    def update_bout_video_paths(self, bout_id: str, video_gcs_paths: list[str]) -> None:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE bouts SET video_gcs_paths_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(video_gcs_paths), now, bout_id),
+            )
+
     def _row_to_bout_summary(self, row: sqlite3.Row) -> dict[str, Any]:
         touches_for = row["touches_for"] or 0
         touches_against = row["touches_against"] or 0
+        row_keys = row.keys()
+        clip_filenames = json.loads(
+            (row["clip_filenames_json"] if "clip_filenames_json" in row_keys else "[]") or "[]"
+        )
+        video_gcs_paths = json.loads(
+            (row["video_gcs_paths_json"] if "video_gcs_paths_json" in row_keys else "[]") or "[]"
+        )
         return {
             "id": row["id"],
             "job_id": row["job_id"],
@@ -1614,6 +1645,8 @@ class SQLiteFencingRepository:
             "tournament_event": row["tournament_event"],
             "final_score": row["final_score"],
             "bout_date": row["bout_date"],
+            "clip_filenames": clip_filenames,
+            "video_clip_count": len(video_gcs_paths),
             "bout_summary": row["bout_summary"],
             "touch_count": row["touch_count"] or 0,
             "touches_for": touches_for,

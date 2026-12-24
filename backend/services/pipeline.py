@@ -421,6 +421,29 @@ class TwoStagePipeline:
                 )
                 self.repo.update_job(job_id, bout_id=bout["id"])
 
+                if self.gcs_sync is not None and compressed_paths:
+                    saved_video_paths: list[str] = []
+                    for idx, comp_path in enumerate(compressed_paths, start=1):
+                        if not comp_path.exists():
+                            continue
+                        try:
+                            obj_name = await asyncio.to_thread(
+                                self.gcs_sync.upload_bout_video,
+                                bout["id"],
+                                idx,
+                                comp_path,
+                            )
+                            saved_video_paths.append(obj_name)
+                        except Exception:
+                            logger.warning(
+                                "Failed to persist compressed clip %d for bout %s to GCS",
+                                idx,
+                                bout["id"],
+                                exc_info=True,
+                            )
+                    if saved_video_paths:
+                        self.repo.update_bout_video_paths(bout["id"], saved_video_paths)
+
             if job_id in self._cancelled_job_ids:
                 return
 
@@ -429,6 +452,8 @@ class TwoStagePipeline:
             if replace_bout_id and replace_bout_id != bout["id"]:
                 replaced_old = self.repo.delete_bout(replace_bout_id)
                 if replaced_old:
+                    if self.gcs_sync is not None:
+                        await asyncio.to_thread(self.gcs_sync.delete_bout_videos, replace_bout_id)
                     logger.info(
                         "Replaced existing bout %s with newly analyzed bout %s",
                         replace_bout_id,
