@@ -490,6 +490,11 @@ export function BoutLibraryTab({
                     href={buildGooglePhotosSearchUrl(boutDetail.clip_filenames[0])}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      const clean = boutDetail.clip_filenames[0].trim().replace(/^clip_\d+_/, "");
+                      void navigator.clipboard?.writeText(clean).catch(() => {});
+                      setStatusMessage(`Copied "${clean}" — paste into Google Photos search on Android.`);
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition"
                   >
                     <Video className="w-3.5 h-3.5 text-sky-600" />
@@ -506,6 +511,11 @@ export function BoutLibraryTab({
                         href={buildGooglePhotosSearchUrl(fname)}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => {
+                          const clean = fname.trim().replace(/^clip_\d+_/, "");
+                          void navigator.clipboard?.writeText(clean).catch(() => {});
+                          setStatusMessage(`Copied "${clean}" — paste into Google Photos search on Android.`);
+                        }}
                         className="px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-800 hover:bg-sky-100 font-mono text-[11px] font-bold transition"
                       >
                         P{idx + 1}
@@ -1432,50 +1442,6 @@ export function BoutLibraryTab({
                       {bout.verification_count > 0 ? (
                         <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">
                           <AlertTriangle className="w-3 h-3" /> {bout.verification_count} verify
-                        </span>
-                      ) : null}
-                      {bout.clip_filenames && bout.clip_filenames.length > 0 ? (
-                        bout.clip_filenames.length === 1 ? (
-                          <a
-                            href={buildGooglePhotosSearchUrl(bout.clip_filenames[0])}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            title={`Open ${bout.clip_filenames[0]} in Google Photos`}
-                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 transition"
-                          >
-                            <Video className="w-3 h-3" />
-                            Photos
-                            <ExternalLink className="w-2.5 h-2.5 opacity-70" />
-                          </a>
-                        ) : (
-                          <span
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800"
-                          >
-                            <Video className="w-3 h-3 shrink-0" />
-                            {bout.clip_filenames.map((fname, idx) => (
-                              <a
-                                key={`${fname}-${idx}`}
-                                href={buildGooglePhotosSearchUrl(fname)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`Open Period ${idx + 1} (${fname}) in Google Photos`}
-                                className="px-1 rounded bg-white/80 hover:bg-sky-200/70 font-mono text-[10px] font-bold text-sky-900 transition"
-                              >
-                                P{idx + 1}
-                              </a>
-                            ))}
-                          </span>
-                        )
-                      ) : null}
-                      {(bout.video_clip_count ?? 0) > 0 ? (
-                        <span
-                          title="Compressed video saved for in-app playback"
-                          className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
-                        >
-                          <Play className="w-2.5 h-2.5 fill-current" />
-                          Video
                         </span>
                       ) : null}
                       <button
