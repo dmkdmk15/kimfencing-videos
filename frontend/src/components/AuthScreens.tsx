@@ -1,5 +1,13 @@
 import { LogOut, ShieldAlert } from "lucide-react";
 
+const LAUNCH_LUNGE_VARIANTS = [
+  "/loading-lunge-natalie.webp",
+  "/loading-lunge-rylie.webp",
+] as const;
+
+const LAUNCH_LUNGE_SRC =
+  LAUNCH_LUNGE_VARIANTS[Math.floor(Math.random() * LAUNCH_LUNGE_VARIANTS.length)];
+
 interface LoadingScreenProps {
   appName?: string;
 }
@@ -12,7 +20,7 @@ export function LoadingScreen({ appName = "Bout Analyzer" }: LoadingScreenProps)
     >
       <div className="w-full max-w-sm flex flex-col items-center">
         <img
-          src="/loading-lunge.webp"
+          src={LAUNCH_LUNGE_SRC}
           alt="Foil fencer lunging"
           className="w-full max-w-[320px] rounded-2xl select-none"
         />
@@ -49,7 +57,7 @@ export function LoginScreen({
     >
       <section className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#182138] shadow-2xl px-6 py-8 sm:px-7 sm:py-9 text-center">
         <img
-          src="/loading-lunge.webp"
+          src={LAUNCH_LUNGE_SRC}
           alt="Foil fencer lunging"
           className="mx-auto w-full max-w-[290px] rounded-2xl select-none"
         />
