@@ -49,7 +49,7 @@ def _render_bullets(items: list[str], *, bold_prefix: bool = False) -> str:
 
 
 def render_bout_report_email(
-    bout: dict[str, Any], *, app_name: str = "Kim Fencing Video Analyzer"
+    bout: dict[str, Any], *, app_name: str = "Bout Analyzer"
 ) -> tuple[str, str, str]:
     fencer = bout.get("fencer_name", "Fencer")
     opponent = bout.get("opponent_name", "Opponent")
@@ -242,7 +242,7 @@ def render_bout_report_email(
 
 
 def render_scouting_report_email(
-    card: dict[str, Any], *, app_name: str = "Kim Fencing Video Analyzer"
+    card: dict[str, Any], *, app_name: str = "Bout Analyzer"
 ) -> tuple[str, str, str]:
     opponent = card["opponent"]
     dossier = card.get("dossier")

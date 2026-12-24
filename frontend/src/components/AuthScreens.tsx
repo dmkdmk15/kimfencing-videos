@@ -1,5 +1,37 @@
 import { LogOut, ShieldAlert } from "lucide-react";
-import { CrossedFoilsIcon } from "./CrossedFoilsIcon";
+
+interface LoadingScreenProps {
+  appName?: string;
+}
+
+export function LoadingScreen({ appName = "Bout Analyzer" }: LoadingScreenProps) {
+  return (
+    <main
+      className="min-h-screen flex flex-col items-center justify-center px-6 py-12 text-center"
+      style={{ backgroundColor: "#131a2d" }}
+    >
+      <div className="w-full max-w-sm flex flex-col items-center">
+        <img
+          src="/loading-lunge.webp"
+          alt="Foil fencer lunging"
+          className="w-full max-w-[320px] rounded-2xl select-none"
+        />
+
+        <h1 className="mt-4 text-xl font-bold tracking-tight text-white">
+          {appName}
+        </h1>
+
+        <div className="mt-3 w-48 h-1 rounded-full bg-slate-800/90 overflow-hidden">
+          <div className="animate-lunge-shimmer h-full w-2/5 rounded-full bg-gradient-to-r from-pink-500 via-emerald-400 to-pink-500" />
+        </div>
+
+        <p className="mt-2.5 text-xs font-medium tracking-wide text-slate-400">
+          En garde…
+        </p>
+      </div>
+    </main>
+  );
+}
 
 interface LoginScreenProps {
   authError?: string | null;
@@ -8,30 +40,32 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   authError,
-  appName = "Kim Fencing Video Analyzer",
+  appName = "Bout Analyzer",
 }: LoginScreenProps) {
-  const subtitle =
-    appName === "Kim Fencing Video Analyzer"
-      ? "Video Analysis Tool for the Kim Sisters"
-      : "Foil Bout Video Analysis & Scouting";
-
   return (
-    <main className="min-h-screen bg-strip-bg flex items-center justify-center px-5 py-12">
-      <section className="w-full max-w-sm bg-white border border-strip-hairline rounded-2xl shadow-sm px-7 py-9 sm:px-8 sm:py-10 text-center">
-        <CrossedFoilsIcon className="mx-auto mb-5 w-14 h-14 text-slate-900" />
+    <main
+      className="min-h-screen flex items-center justify-center px-5 py-10"
+      style={{ backgroundColor: "#131a2d" }}
+    >
+      <section className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#182138] shadow-2xl px-6 py-8 sm:px-7 sm:py-9 text-center">
+        <img
+          src="/loading-lunge.webp"
+          alt="Foil fencer lunging"
+          className="mx-auto w-full max-w-[290px] rounded-2xl select-none"
+        />
 
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+        <h1 className="mt-4 text-xl font-bold tracking-tight text-white">
           {appName}
         </h1>
 
-        <p className="mt-2 text-sm text-slate-500 mb-7">
-          {subtitle}
+        <p className="mt-1.5 text-xs text-slate-400 mb-6">
+          Foil Bout Video Analysis &amp; Scouting
         </p>
 
         {authError ? (
           <div
             role="alert"
-            className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-sm text-rose-800"
+            className="mb-5 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-left text-sm text-rose-200"
           >
             Sign-in returned an error:{" "}
             <span className="font-mono font-semibold">{authError}</span>
@@ -40,7 +74,7 @@ export function LoginScreen({
 
         <a
           href="/api/auth/login"
-          className="w-full min-h-[46px] inline-flex items-center justify-center gap-3 rounded-xl bg-white border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 hover:border-slate-400 active:scale-[0.99] transition"
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-3 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 shadow-md hover:bg-slate-100 active:scale-[0.99] transition"
         >
           <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -75,7 +109,7 @@ interface ForbiddenScreenProps {
 
 export function ForbiddenScreen({
   email,
-  appName = "Kim Fencing Video Analyzer",
+  appName = "Bout Analyzer",
   onResetAccount,
 }: ForbiddenScreenProps) {
   return (

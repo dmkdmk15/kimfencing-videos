@@ -95,7 +95,7 @@ class Settings:
     cookie_secure_override: Optional[bool] = None
     gcs_bucket: str = ""
     gcs_db_object: str = "db/kimfencing.db"
-    app_name: str = "Kim Fencing Video Analyzer"
+    app_name: str = "Bout Analyzer"
     default_club: str = "Maximum Fencing Club"
     default_weapon: str = "Women's Foil"
 
@@ -155,7 +155,7 @@ class Settings:
 
         gcs_bucket = os.environ.get("GCS_BUCKET", "").strip()
         gcs_db_object = os.environ.get("GCS_DB_OBJECT", "db/kimfencing.db").strip() or "db/kimfencing.db"
-        app_name = os.environ.get("APP_NAME", "Kim Fencing Video Analyzer").strip() or "Kim Fencing Video Analyzer"
+        app_name = os.environ.get("APP_NAME", "Bout Analyzer").strip() or "Bout Analyzer"
         default_club = os.environ.get("DEFAULT_CLUB", "Maximum Fencing Club").strip() or "Maximum Fencing Club"
         raw_weapon = os.environ.get("DEFAULT_WEAPON", "Women's Foil").strip()
         default_weapon = raw_weapon if raw_weapon in {"Women's Foil", "Men's Foil"} else "Women's Foil"

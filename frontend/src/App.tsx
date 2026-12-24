@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { AnalysisCostsModal } from "./components/AnalysisCostsModal";
 import { AnalysisSettingsModal } from "./components/AnalysisSettingsModal";
-import { ForbiddenScreen, LoginScreen } from "./components/AuthScreens";
+import { ForbiddenScreen, LoadingScreen, LoginScreen } from "./components/AuthScreens";
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
 import { FencerProfilesModal } from "./components/FencerProfilesModal";
 import { HabitDashboardTab } from "./components/HabitDashboardTab";
@@ -69,7 +69,7 @@ export function App() {
     "costs" | "fencers" | "analysis" | null
   >(null);
   const [appConfig, setAppConfig] = useState<PublicAppConfig>({
-    app_name: "Kim Fencing Video Analyzer",
+    app_name: "Bout Analyzer",
     default_club: "Maximum Fencing Club",
     default_weapon: "Women's Foil",
   });
@@ -239,11 +239,7 @@ export function App() {
   }
 
   if (authState === "loading") {
-    return (
-      <div className="min-h-screen bg-strip-bg flex items-center justify-center text-sm font-medium text-slate-600">
-        Loading {appConfig.app_name}...
-      </div>
-    );
+    return <LoadingScreen appName={appConfig.app_name} />;
   }
 
   if (authState === "forbidden") {
