@@ -18,6 +18,7 @@ export function computeStripZoneStats(
   };
 
   for (const t of touches) {
+    if (t.result === "no_touch") continue;
     const rawZone = t.strip_zone as string;
     const normalizedZone: StripZone =
       rawZone === "defending_half"

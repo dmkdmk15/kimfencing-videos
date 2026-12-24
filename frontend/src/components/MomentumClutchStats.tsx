@@ -45,6 +45,7 @@ export function computeMomentumStats(
   let consecAgainst = 0;
 
   for (const t of ordered) {
+    if (t.result === "no_touch") continue;
     const idx = t.result === "touch_for" ? 0 : 1;
     const period = t.period || 1;
     const match = t.score_before ? SCORE_PAIR_RE.exec(t.score_before) : null;

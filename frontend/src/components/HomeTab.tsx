@@ -11,7 +11,6 @@ import {
 import { getDashboardMetrics, listBouts, listScoutingReports } from "../api";
 import {
   buildFencerOptions,
-  formatEnumLabel,
   type AnalysisJob,
   type BoutSummary,
   type DashboardMetrics,
@@ -34,23 +33,6 @@ const ACTIVE_JOB_STATUSES = new Set([
   "analyzing",
   "updating_dossier",
 ]);
-
-function shortJobStatus(status: AnalysisJob["status"]): string {
-  switch (status) {
-    case "downloading":
-      return "Downloading";
-    case "downloaded":
-      return "Queued";
-    case "compressing":
-      return "Compressing";
-    case "analyzing":
-      return "Analyzing";
-    case "updating_dossier":
-      return "Updating scouting";
-    default:
-      return status;
-  }
-}
 
 export function HomeTab({
   fencers,
@@ -92,10 +74,9 @@ export function HomeTab({
     [jobs]
   );
 
-  const latestBout = bouts[0] ?? null;
-
   const sortedReports = useMemo(() => {
-    const source = scoutingReports.length > 0 ? scoutingReports : selectedFencer === "all" ? opponents : [];
+    const source =
+      scoutingReports.length > 0 ? scoutingReports : selectedFencer === "all" ? opponents : [];
     return [...source].sort((a, b) => {
       const aDate = a.dossier_updated_at || a.last_bout_date || "";
       const bDate = b.dossier_updated_at || b.last_bout_date || "";
@@ -108,11 +89,10 @@ export function HomeTab({
     return ids.size;
   }, [sortedReports]);
 
-  const latestUpdatedOpponent = sortedReports[0] ?? null;
+  const totalTouches = dashboard?.summary.total_touches ?? 0;
 
   const lookupMatches = useMemo(() => {
     const q = lookupQuery.trim().toLowerCase();
-    // Deduplicate by (id, fencer_name) so quick chips stay clean
     const seen = new Set<string>();
     const deduped: OpponentSummary[] = [];
     for (const r of sortedReports) {
@@ -125,24 +105,6 @@ export function HomeTab({
     }
     return deduped.slice(0, q ? 6 : 4);
   }, [sortedReports, lookupQuery]);
-
-  const touchWinPct =
-    dashboard && dashboard.summary.total_touches > 0
-      ? `${Math.round(dashboard.summary.touch_win_pct)}%`
-      : "—";
-
-  const topFocusLabel = useMemo(() => {
-    if (!dashboard || dashboard.summary.bouts_count === 0) {
-      return "Analyze bouts to track";
-    }
-    if (dashboard.summary.top_error_habit && dashboard.summary.top_error_habit !== "none") {
-      return `Focus: ${formatEnumLabel(dashboard.summary.top_error_habit)}`;
-    }
-    if (dashboard.summary.top_positive_habit && dashboard.summary.top_positive_habit !== "none") {
-      return `Strength: ${formatEnumLabel(dashboard.summary.top_positive_habit)}`;
-    }
-    return `${dashboard.summary.touches_for}–${dashboard.summary.touches_against} touches`;
-  }, [dashboard]);
 
   function handleLookupSubmit(e: FormEvent) {
     e.preventDefault();
@@ -195,87 +157,55 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* 2x2 Smart Launchpad Tiles */}
+      {/* 2x2 Launchpad Tiles */}
       <div className="grid grid-cols-2 gap-3">
         {/* 1. Bout Library */}
         <button
           type="button"
           onClick={() => onNavigateTab("library")}
-          className="group bg-white rounded-2xl p-4 min-h-[168px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
+          className="group bg-white rounded-2xl p-4 min-h-[132px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
         >
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-800 flex items-center justify-center shrink-0">
-                <Film className="w-5 h-5" />
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-800 flex items-center justify-center shrink-0">
+              <Film className="w-5 h-5" />
             </div>
-            <div className="mt-3">
-              <div className="text-sm font-extrabold text-slate-900 tracking-tight">
-                Bout Library
-              </div>
-              <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
-                {loading ? "…" : bouts.length}
-                <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
-                  {bouts.length === 1 ? "bout" : "bouts"}
-                </span>
-              </div>
-            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
           </div>
-          <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-1.5 text-[11px] text-slate-600">
-            {latestBout ? (
-              <>
-                <span className="truncate">vs. {latestBout.opponent_name}</span>
-                {latestBout.final_score ? (
-                  <span
-                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
-                      latestBout.outcome === "W"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : latestBout.outcome === "L"
-                          ? "bg-rose-100 text-rose-800"
-                          : "bg-slate-100 text-slate-700"
-                    }`}
-                  >
-                    {latestBout.final_score}
-                    {latestBout.outcome ? ` ${latestBout.outcome}` : ""}
-                  </span>
-                ) : null}
-              </>
-            ) : (
-              <span className="truncate text-slate-400">No bouts yet</span>
-            )}
+          <div className="mt-3">
+            <div className="text-sm font-extrabold text-slate-900 tracking-tight">
+              Bout Library
+            </div>
+            <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
+              {loading ? "…" : bouts.length}
+              <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
+                {bouts.length === 1 ? "bout" : "bouts"}
+              </span>
+            </div>
           </div>
         </button>
 
-        {/* 2. Scouting Reports */}
+        {/* 2. Scouting */}
         <button
           type="button"
           onClick={() => onNavigateTab("dossiers")}
-          className="group bg-white rounded-2xl p-4 min-h-[168px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
+          className="group bg-white rounded-2xl p-4 min-h-[132px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
         >
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
             </div>
-            <div className="mt-3">
-              <div className="text-sm font-extrabold text-slate-900 tracking-tight">
-                Scouting
-              </div>
-              <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
-                {loading ? "…" : uniqueOpponentCount}
-                <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
-                  {uniqueOpponentCount === 1 ? "opponent" : "opponents"}
-                </span>
-              </div>
-            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
           </div>
-          <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] text-slate-600 truncate">
-            {latestUpdatedOpponent
-              ? `Updated: ${latestUpdatedOpponent.name}`
-              : "No scouting cards yet"}
+          <div className="mt-3">
+            <div className="text-sm font-extrabold text-slate-900 tracking-tight">
+              Scouting
+            </div>
+            <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
+              {loading ? "…" : uniqueOpponentCount}
+              <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
+                {uniqueOpponentCount === 1 ? "opponent" : "opponents"}
+              </span>
+            </div>
           </div>
         </button>
 
@@ -283,74 +213,62 @@ export function HomeTab({
         <button
           type="button"
           onClick={() => onNavigateTab("dashboard")}
-          className="group bg-white rounded-2xl p-4 min-h-[168px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
+          className="group bg-white rounded-2xl p-4 min-h-[132px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
         >
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                <BarChart3 className="w-5 h-5" />
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <BarChart3 className="w-5 h-5" />
             </div>
-            <div className="mt-3">
-              <div className="text-sm font-extrabold text-slate-900 tracking-tight">
-                Insights
-              </div>
-              <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
-                {loading ? "…" : touchWinPct}
-                <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
-                  touch win
-                </span>
-              </div>
-            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
           </div>
-          <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] text-slate-600 truncate">
-            {loading ? "Loading…" : topFocusLabel}
+          <div className="mt-3">
+            <div className="text-sm font-extrabold text-slate-900 tracking-tight">
+              Insights
+            </div>
+            <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
+              {loading ? "…" : totalTouches}
+              <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
+                {totalTouches === 1 ? "touch" : "touches"}
+              </span>
+            </div>
           </div>
         </button>
 
-        {/* 4. Add Bout Videos */}
+        {/* 4. Add Bouts */}
         <button
           type="button"
           onClick={() => onNavigateTab("submit")}
-          className="group bg-white rounded-2xl p-4 min-h-[168px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
+          className="group bg-white rounded-2xl p-4 min-h-[132px] flex flex-col justify-between text-left border border-white/10 shadow-md hover:shadow-lg active:scale-[0.98] transition"
         >
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-700 flex items-center justify-center shrink-0">
-                <PlusCircle className="w-5 h-5" />
-              </div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-700 flex items-center justify-center shrink-0">
+              <PlusCircle className="w-5 h-5" />
+            </div>
+            {activeJobs.length > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-200 animate-pulse" />
+                {activeJobs.length} live
+              </span>
+            ) : (
+              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
+            )}
+          </div>
+          <div className="mt-3">
+            <div className="text-sm font-extrabold text-slate-900 tracking-tight">
+              Add Bouts
+            </div>
+            <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
               {activeJobs.length > 0 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-sky-200 animate-pulse" />
-                  {activeJobs.length} live
-                </span>
+                <>
+                  {activeJobs.length}
+                  <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
+                    running
+                  </span>
+                </>
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 transition mt-0.5" />
+                "Ready"
               )}
             </div>
-            <div className="mt-3">
-              <div className="text-sm font-extrabold text-slate-900 tracking-tight">
-                Add Bout Videos
-              </div>
-              <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight">
-                {activeJobs.length > 0 ? (
-                  <>
-                    {activeJobs.length}
-                    <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
-                      running
-                    </span>
-                  </>
-                ) : (
-                  "Ready"
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] text-slate-600 truncate">
-            {activeJobs.length > 0
-              ? `${shortJobStatus(activeJobs[0].status)}: vs. ${activeJobs[0].metadata.opponent_name}`
-              : "Google Photos or device"}
           </div>
         </button>
       </div>

@@ -13,7 +13,7 @@ export type BoutPhase =
   | "counterattack_aip"
   | "close_quarters";
 
-export type TouchResult = "touch_for" | "touch_against";
+export type TouchResult = "touch_for" | "touch_against" | "no_touch";
 export type ErrorType = "none" | "tactical" | "execution";
 
 export type HabitTag =
@@ -258,6 +258,7 @@ export interface TouchRecord {
   bout_id: string;
   touch_order: number;
   period: number;
+  clip_index?: number | null;
   timestamp: string;
   score_before: string | null;
   strip_zone: StripZone;

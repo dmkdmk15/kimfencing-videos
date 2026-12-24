@@ -101,7 +101,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
+            className="inline-flex items-center gap-1 shrink-0"
           >
             {fencerOptions.map((opt) => (
               <button
@@ -125,7 +125,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
           </div>
 
           {/* Compact Time Window Toggle */}
-          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 min-w-0 overflow-x-auto">
+          <div className="inline-flex items-center gap-1 min-w-0 overflow-x-auto">
             {TIMEFRAMES.map((tf) => {
               const isActive = !selectedTournament && timeframe === tf.value;
               return (
@@ -215,7 +215,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             ) : null}
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85">
+              <div className="inline-flex items-center gap-1">
                 {(
                   [
                     { value: "all", label: "All" },
@@ -241,7 +241,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               <div
                 role="radiogroup"
                 aria-label="Filter by bout type"
-                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85"
+                className="inline-flex items-center gap-1"
               >
                 {(
                   [
@@ -270,7 +270,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               <div
                 role="radiogroup"
                 aria-label="Filter by bout outcome"
-                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85"
+                className="inline-flex items-center gap-1"
               >
                 {(
                   [

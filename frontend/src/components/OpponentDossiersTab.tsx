@@ -592,7 +592,7 @@ export function OpponentDossiersTab({
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
+            className="inline-flex items-center gap-1 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -641,7 +641,7 @@ export function OpponentDossiersTab({
               ) : null}
             </button>
 
-            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0">
+            <div className="inline-flex items-center gap-1 shrink-0">
               {(
                 [
                   { value: "", label: "All" },

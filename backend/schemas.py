@@ -59,6 +59,7 @@ class TargetLine(str, Enum):
 class TouchResult(str, Enum):
     TOUCH_FOR = "touch_for"
     TOUCH_AGAINST = "touch_against"
+    NO_TOUCH = "no_touch"
 
 
 class ErrorType(str, Enum):
@@ -112,6 +113,11 @@ POSITIVE_HABIT_TAGS: tuple[str, ...] = (
 
 class TouchAnalysisItem(BaseModel):
     period: int = Field(ge=1)
+    clip_index: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="1-based index of the uploaded video clip containing this touch.",
+    )
     timestamp: str = Field(description="MM:SS format")
     score_before: Optional[str] = Field(default=None, description="e.g. 4-2")
     strip_zone: StripZone
@@ -226,6 +232,10 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                 "type": "object",
                 "properties": {
                     "period": {"type": "integer"},
+                    "clip_index": {
+                        "type": "integer",
+                        "description": "1-based index of the uploaded video clip containing this touch (e.g., 1 for Clip 1, 2 for Clip 2, etc.).",
+                    },
                     "timestamp": {"type": "string", "description": "MM:SS format"},
                     "score_before": {"type": "string", "description": "e.g. 4-2"},
                     "strip_zone": {
@@ -239,7 +249,7 @@ BOUT_ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     },
                     "result": {
                         "type": "string",
-                        "enum": [r.value for r in TouchResult],
+                        "enum": [TouchResult.TOUCH_FOR.value, TouchResult.TOUCH_AGAINST.value],
                     },
                     "error_type": {
                         "type": "string",

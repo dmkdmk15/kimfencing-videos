@@ -54,7 +54,8 @@ export function ScoreProgressionChart({
     let missed = 0;
     let prevPeriod: number | null = null;
 
-    const list: ScorePoint[] = touches.map((touch) => {
+    const scoringTouches = touches.filter((t) => t.result !== "no_touch");
+    const list: ScorePoint[] = scoringTouches.map((touch) => {
       let gap: ScoreGap | null = null;
       const parsedBefore = parseScoreBefore(touch.score_before);
       if (

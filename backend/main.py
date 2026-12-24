@@ -792,19 +792,6 @@ def create_app(
         bout = current_repo.get_bout(bout_id)
         return {"touch": touch, "bout": bout}
 
-    @app.delete("/api/bouts/{bout_id}/touches/{touch_id}")
-    async def delete_touch(
-        bout_id: str,
-        touch_id: int,
-        _user: dict[str, Any] = Depends(require_family_user),
-        current_repo: FencingRepositoryProtocol = Depends(get_repo),
-    ) -> dict[str, Any]:
-        deleted = current_repo.delete_touch(bout_id, touch_id)
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Touch not found for bout.")
-        bout = current_repo.get_bout(bout_id)
-        return {"deleted": True, "bout": bout}
-
     @app.post("/api/bouts/{bout_id}/resynthesize-dossier")
     async def resynthesize_bout_dossier(
         bout_id: str,

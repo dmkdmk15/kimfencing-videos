@@ -214,7 +214,6 @@ class FencingRepositoryProtocol(Protocol):
     def update_bout_metadata(self, bout_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_bout_summary_sections(self, bout_id: str, summary_data: dict[str, Any]) -> Optional[dict[str, Any]]: ...
     def update_touch(self, bout_id: str, touch_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]: ...
-    def delete_touch(self, bout_id: str, touch_id: int) -> bool: ...
     def delete_bout(self, bout_id: str) -> bool: ...
     def update_bout_video_paths(self, bout_id: str, video_gcs_paths: list[str]) -> None: ...
     def get_dashboard_metrics(
@@ -462,6 +461,8 @@ class SQLiteFencingRepository:
                 conn.execute("ALTER TABLE touches ADD COLUMN action_type TEXT")
             if "target_line" not in touch_cols:
                 conn.execute("ALTER TABLE touches ADD COLUMN target_line TEXT")
+            if "clip_index" not in touch_cols:
+                conn.execute("ALTER TABLE touches ADD COLUMN clip_index INTEGER")
 
             # Migrate legacy single-per-opponent opponent_dossiers table to composite (opponent_id, fencer_name)
             dossier_cols = {
@@ -1315,16 +1316,17 @@ class SQLiteFencingRepository:
                 conn.execute(
                     """
                     INSERT INTO touches (
-                        bout_id, touch_order, period, timestamp, score_before,
+                        bout_id, touch_order, period, clip_index, timestamp, score_before,
                         strip_zone, phase, result, error_type, habit_tag,
                         action_type, target_line,
                         opp_tendency, action_summary, needs_verification, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         bout_id,
                         idx,
                         touch.period,
+                        touch.clip_index,
                         touch.timestamp,
                         touch.score_before,
                         touch.strip_zone.value,
@@ -1647,19 +1649,6 @@ class SQLiteFencingRepository:
                     (new_order, new_score_before, now, tid, bout_id),
                 )
 
-    def delete_touch(self, bout_id: str, touch_id: int) -> bool:
-        now = utcnow_iso()
-        with self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM touches WHERE id = ? AND bout_id = ?",
-                (touch_id, bout_id),
-            )
-            if cur.rowcount == 0:
-                return False
-            self._reconcile_touch_scores_conn(conn, bout_id, now)
-            conn.execute("UPDATE bouts SET updated_at = ? WHERE id = ?", (now, bout_id))
-            return True
-
     def delete_bout(self, bout_id: str) -> bool:
         with self._connect() as conn:
             conn.execute("UPDATE analysis_jobs SET bout_id = NULL WHERE bout_id = ?", (bout_id,))
@@ -1716,6 +1705,7 @@ class SQLiteFencingRepository:
             "bout_id": row["bout_id"],
             "touch_order": row["touch_order"],
             "period": row["period"],
+            "clip_index": row["clip_index"] if "clip_index" in row.keys() else None,
             "timestamp": row["timestamp"],
             "score_before": row["score_before"],
             "strip_zone": row["strip_zone"],
@@ -2180,6 +2170,8 @@ class SQLiteFencingRepository:
             z: {"touches_for": 0, "touches_against": 0} for z in ordered_zones
         }
         for r in touch_rows:
+            if r["result"] not in ("touch_for", "touch_against"):
+                continue
             z = normalize_strip_zone(r["strip_zone"])
             if z not in zone_map:
                 zone_map[z] = {"touches_for": 0, "touches_against": 0}
@@ -2218,6 +2210,8 @@ class SQLiteFencingRepository:
             p: {"touches_for": 0, "touches_against": 0} for p in ordered_phases
         }
         for r in touch_rows:
+            if r["result"] not in ("touch_for", "touch_against"):
+                continue
             p = r["phase"]
             if p not in phase_map:
                 phase_map[p] = {"touches_for": 0, "touches_against": 0}
@@ -2250,7 +2244,7 @@ class SQLiteFencingRepository:
         def _record(bucket: dict[str, int], result: str) -> None:
             if result == "touch_for":
                 bucket["touches_for"] += 1
-            else:
+            elif result == "touch_against":
                 bucket["touches_against"] += 1
 
         def _finalize(bucket: dict[str, int]) -> dict[str, Any]:
@@ -2326,7 +2320,7 @@ class SQLiteFencingRepository:
                     run_for = s_for + 1
                     run_against = s_against
                     consec_against = 0
-                else:
+                elif res == "touch_against":
                     run_for = s_for
                     run_against = s_against + 1
                     consec_against += 1

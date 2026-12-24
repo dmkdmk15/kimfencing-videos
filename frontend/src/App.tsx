@@ -272,7 +272,7 @@ export function App() {
     { id: "library", label: "Bout Library", shortLabel: "Bouts", icon: Film },
     { id: "dossiers", label: "Scouting Reports", shortLabel: "Scouting", icon: Users },
     { id: "dashboard", label: "Fencing Insights", shortLabel: "Insights", icon: BarChart3 },
-    { id: "submit", label: "Add Bout Videos", shortLabel: "Add", icon: PlusCircle },
+    { id: "submit", label: "Add Bouts", shortLabel: "Add", icon: PlusCircle },
   ];
 
   return (

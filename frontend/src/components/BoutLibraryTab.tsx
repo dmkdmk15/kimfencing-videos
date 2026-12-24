@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import {
   deleteBout,
-  deleteTouch,
   emailBoutReport,
   getBoutDetail,
   listBouts,
@@ -200,10 +199,71 @@ export function BoutLibraryTab({
     pendingSeekRef.current = null;
   }, [selectedBoutId]);
 
+  function formatPeriodCode(period: number): string {
+    return period >= 4 ? "PRIO" : `P${period}`;
+  }
+
+  function buildVideoClipLabels(clipCount: number, touches: TouchRecord[]): string[] {
+    if (clipCount <= 0) return [];
+    const hasClipIndices = touches.some(
+      (t) => typeof t.clip_index === "number" && t.clip_index >= 1 && t.clip_index <= clipCount
+    );
+
+    if (!hasClipIndices) {
+      const maxPeriod = touches.reduce((mx, t) => Math.max(mx, t.period || 1), 1);
+      if (clipCount <= maxPeriod) {
+        return Array.from({ length: clipCount }, (_, i) => formatPeriodCode(i + 1));
+      }
+      return Array.from({ length: clipCount }, (_, i) => `Clip ${i + 1}`);
+    }
+
+    const clipPeriods: number[][] = Array.from({ length: clipCount }, (_, idx) => {
+      const clipNum = idx + 1;
+      const set = new Set<number>();
+      for (const t of touches) {
+        if (t.clip_index === clipNum) {
+          set.add(t.period || 1);
+        }
+      }
+      return Array.from(set).sort((a, b) => a - b);
+    });
+
+    // Count how many clips map exclusively to each single period (e.g. two clips for P2 -> P2 (1), P2 (2))
+    const singlePeriodTotals = new Map<number, number>();
+    for (const periods of clipPeriods) {
+      if (periods.length === 1) {
+        const p = periods[0];
+        singlePeriodTotals.set(p, (singlePeriodTotals.get(p) ?? 0) + 1);
+      }
+    }
+
+    const singlePeriodSeen = new Map<number, number>();
+    return clipPeriods.map((periods, idx) => {
+      if (periods.length === 0) {
+        return `Clip ${idx + 1}`;
+      }
+      if (periods.length === 1) {
+        const p = periods[0];
+        const total = singlePeriodTotals.get(p) ?? 1;
+        if (total > 1) {
+          const part = (singlePeriodSeen.get(p) ?? 0) + 1;
+          singlePeriodSeen.set(p, part);
+          return `${formatPeriodCode(p)} (${part})`;
+        }
+        return formatPeriodCode(p);
+      }
+      return `${formatPeriodCode(periods[0])}–${formatPeriodCode(periods[periods.length - 1])}`;
+    });
+  }
+
   function handleJumpToTouch(touch: TouchRecord) {
     const clipCount = boutDetail?.video_clip_count ?? 0;
     if (clipCount <= 0) return;
-    const targetClip = Math.min(Math.max(1, touch.period || 1), clipCount);
+    const rawClip =
+      typeof touch.clip_index === "number" && touch.clip_index >= 1
+        ? touch.clip_index
+        : touch.period || 1;
+    const targetClip = Math.min(Math.max(1, rawClip), clipCount);
     const targetSeconds = Math.max(0, parseTimestampToSeconds(touch.timestamp) - 3);
     setShowVideoPlayer(true);
 
@@ -369,23 +429,6 @@ export function BoutLibraryTab({
       setBoutDetail(res.bout);
       setEditedSinceSync(true);
       setStatusMessage("Touch saved. Click 'Update All Reports' to refresh Bout Report, Scouting Report, and Insights.");
-      await fetchBouts();
-      await onDataChanged();
-    } finally {
-      setSavingTouchId(null);
-    }
-  }
-
-  async function handleTouchDelete(touch: TouchRecord) {
-    if (!boutDetail) return;
-    setSavingTouchId(touch.id);
-    try {
-      const res = await deleteTouch(boutDetail.id, touch.id);
-      setBoutDetail(res.bout);
-      setEditedSinceSync(true);
-      setStatusMessage(
-        "No-touch entry removed and remaining scores re-synced. Click 'Update All Reports' to refresh summaries."
-      );
       await fetchBouts();
       await onDataChanged();
     } finally {
@@ -1007,8 +1050,11 @@ export function BoutLibraryTab({
                   </div>
                   <div className="flex items-center gap-2">
                     {(boutDetail.video_clip_count ?? 0) > 1 ? (
-                      <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85">
-                        {Array.from({ length: boutDetail.video_clip_count ?? 0 }, (_, idx) => {
+                      <div className="inline-flex items-center gap-1">
+                        {buildVideoClipLabels(
+                          boutDetail.video_clip_count ?? 0,
+                          boutDetail.touches
+                        ).map((clipLabel, idx) => {
                           const clipNum = idx + 1;
                           const active = activeVideoClip === clipNum;
                           return (
@@ -1026,7 +1072,7 @@ export function BoutLibraryTab({
                                   : "bg-[#a6b9dc] text-[#0f172a] hover:bg-[#93aad4]"
                               }`}
                             >
-                              P{clipNum}
+                              {clipLabel}
                             </button>
                           );
                         })}
@@ -1140,7 +1186,6 @@ export function BoutLibraryTab({
                       touch={touch}
                       saving={savingTouchId === touch.id}
                       onSave={(updates) => handleTouchUpdate(touch, updates)}
-                      onDelete={() => handleTouchDelete(touch)}
                       onJumpToVideo={
                         (boutDetail.video_clip_count ?? 0) > 0
                           ? () => handleJumpToTouch(touch)
@@ -1166,7 +1211,7 @@ export function BoutLibraryTab({
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-300 bg-slate-200/85 shrink-0"
+            className="inline-flex items-center gap-1 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -1487,16 +1532,14 @@ interface TouchEditorRowProps {
   touch: TouchRecord;
   saving: boolean;
   onSave: (updates: TouchPatchUpdates) => Promise<void>;
-  onDelete: () => Promise<void>;
   onJumpToVideo?: () => void;
 }
 
-function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: TouchEditorRowProps) {
+function TouchEditorRow({ touch, saving, onSave, onJumpToVideo }: TouchEditorRowProps) {
   const [timestampDraft, setTimestampDraft] = useState(touch.timestamp);
   const [scoreBeforeDraft, setScoreBeforeDraft] = useState(touch.score_before ?? "");
   const [oppTendencyDraft, setOppTendencyDraft] = useState(touch.opp_tendency ?? "");
   const [summaryDraft, setSummaryDraft] = useState(touch.action_summary);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setTimestampDraft(touch.timestamp);
@@ -1515,6 +1558,7 @@ function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: Touc
   }, [touch.action_summary]);
 
   const isFor = touch.result === "touch_for";
+  const isNoTouch = touch.result === "no_touch";
 
   function commitTimestamp() {
     const cleaned = timestampDraft.trim();
@@ -1567,6 +1611,8 @@ function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: Touc
       className={`rounded-xl border p-3.5 transition space-y-2.5 ${
         touch.needs_verification
           ? "border-amber-300 bg-amber-50/40"
+          : isNoTouch
+          ? "border-slate-200 bg-slate-50/70"
           : isFor
           ? "border-emerald-200 bg-emerald-50/20"
           : "border-rose-200 bg-rose-50/20"
@@ -1725,65 +1771,23 @@ function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: Touc
           </div>
         </div>
 
-        <div className="order-first lg:order-none inline-flex items-center justify-between lg:justify-end gap-1.5 shrink-0 flex-wrap">
-          {touch.needs_verification ? (
-            <>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                <AlertTriangle className="w-3 h-3" />
-                Needs verification
-              </span>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleResolveVerification}
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
-              >
-                <Check className="w-3 h-3" />
-                Resolve
-              </button>
-            </>
-          ) : null}
-
-          {confirmDelete ? (
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => {
-                  setConfirmDelete(false);
-                  void onDelete();
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50 transition"
-              >
-                <Trash2 className="w-3 h-3" />
-                Remove & Re-sync
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setConfirmDelete(false)}
-                className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 transition"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
+        {touch.needs_verification ? (
+          <div className="order-first lg:order-none inline-flex items-center justify-between lg:justify-end gap-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              <AlertTriangle className="w-3 h-3" />
+              Needs verification
+            </span>
             <button
               type="button"
               disabled={saving}
-              onClick={() => setConfirmDelete(true)}
-              title="No point was awarded (e.g., yellow card or annulled touch) — remove and re-sync remaining scores"
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 transition ${
-                touch.needs_verification
-                  ? "border border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
-                  : "border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-700 hover:bg-rose-50"
-              }`}
+              onClick={handleResolveVerification}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
             >
-              <Trash2 className="w-3 h-3" />
-              No Touch
+              <Check className="w-3 h-3" />
+              Resolve
             </button>
-          )}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Row 2: Result, Error Type, Habit Tag, Action Summary */}
@@ -1795,13 +1799,16 @@ function TouchEditorRow({ touch, saving, onSave, onDelete, onJumpToVideo }: Touc
             disabled={saving}
             onChange={(e) => void onSave({ result: e.target.value as TouchResult })}
             className={`w-full min-h-[38px] rounded-lg border px-2.5 text-xs font-bold ${
-              isFor
+              isNoTouch
+                ? "border-slate-300 bg-slate-100 text-slate-700"
+                : isFor
                 ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                 : "border-rose-300 bg-rose-50 text-rose-900"
             }`}
           >
-            <option value="touch_for">Touch Scored (Green)</option>
-            <option value="touch_against">Touch Received (Red)</option>
+            <option value="touch_for">Touch Scored</option>
+            <option value="touch_against">Touch Received</option>
+            <option value="no_touch">No Touch Given</option>
           </select>
         </div>
 

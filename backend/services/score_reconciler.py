@@ -227,7 +227,7 @@ def recompute_touch_scores(
 
         if touch.get("result") == TouchResult.TOUCH_FOR.value:
             cur_f += 1
-        else:
+        elif touch.get("result") == TouchResult.TOUCH_AGAINST.value:
             cur_a += 1
 
         prev_period = period

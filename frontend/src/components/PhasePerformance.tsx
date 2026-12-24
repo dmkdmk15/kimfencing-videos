@@ -19,6 +19,7 @@ export function computePhaseStats(
   };
 
   for (const t of touches) {
+    if (t.result === "no_touch") continue;
     const bucket = counts[t.phase];
     if (!bucket) continue;
     if (t.result === "touch_for") {
