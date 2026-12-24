@@ -9,7 +9,7 @@ export default {
       },
       colors: {
         strip: {
-          bg: "#F8F7F4",
+          bg: "#131A2D",
           card: "#FFFFFF",
           ink: "#0F172A",
           muted: "#475569",
