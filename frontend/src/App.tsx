@@ -35,12 +35,61 @@ type ActiveTab = "home" | "submit" | "library" | "dashboard" | "dossiers";
 
 const VALID_TABS: readonly ActiveTab[] = ["home", "library", "dossiers", "dashboard", "submit"];
 const ACTIVE_TAB_STORAGE_KEY = "kf_active_tab";
+const PENDING_DEEP_LINK_KEY = "kf_pending_deep_link";
+
+interface OpponentDeepLink {
+  opponentId: number;
+  fencerName: string | null;
+}
 
 function isActiveTab(value: string | null | undefined): value is ActiveTab {
   return Boolean(value && (VALID_TABS as readonly string[]).includes(value));
 }
 
-function getInitialActiveTab(): ActiveTab {
+function parseOpponentDeepLinkFromSearch(search: string): OpponentDeepLink | null {
+  try {
+    const params = new URLSearchParams(search);
+    const rawOpp = params.get("opponent") || params.get("opponentId");
+    if (!rawOpp) return null;
+    const id = Number.parseInt(rawOpp, 10);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const rawFencer = params.get("fencer")?.trim() || "";
+    return { opponentId: id, fencerName: rawFencer || null };
+  } catch {
+    return null;
+  }
+}
+
+function getInitialDeepLink(): OpponentDeepLink | null {
+  if (typeof window === "undefined") return null;
+  const fromUrl = parseOpponentDeepLinkFromSearch(window.location.search);
+  if (fromUrl) {
+    try {
+      window.sessionStorage.setItem(PENDING_DEEP_LINK_KEY, JSON.stringify(fromUrl));
+    } catch {
+      // ignore storage errors
+    }
+    return fromUrl;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_DEEP_LINK_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<OpponentDeepLink>;
+      if (typeof parsed.opponentId === "number" && parsed.opponentId > 0) {
+        return {
+          opponentId: parsed.opponentId,
+          fencerName: typeof parsed.fencerName === "string" && parsed.fencerName.trim() ? parsed.fencerName.trim() : null,
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function getInitialActiveTab(initialDeepLink: OpponentDeepLink | null): ActiveTab {
+  if (initialDeepLink) return "dossiers";
   if (typeof window !== "undefined") {
     const hashTab = window.location.hash.replace(/^#/, "");
     if (isActiveTab(hashTab)) return hashTab;
@@ -55,17 +104,22 @@ function getInitialActiveTab(): ActiveTab {
 }
 
 export function App() {
+  const initialDeepLink = useMemo(() => getInitialDeepLink(), []);
   const [authState, setAuthState] = useState<"loading" | "authed" | "unauth" | "forbidden">("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [forbiddenEmail, setForbiddenEmail] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialActiveTab);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => getInitialActiveTab(initialDeepLink));
   const [fencers, setFencers] = useState<Fencer[]>([]);
   const [opponents, setOpponents] = useState<OpponentSummary[]>([]);
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
-  const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(null);
-  const [selectedOpponentFencer, setSelectedOpponentFencer] = useState<string | null>(null);
+  const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(
+    () => initialDeepLink?.opponentId ?? null
+  );
+  const [selectedOpponentFencer, setSelectedOpponentFencer] = useState<string | null>(
+    () => initialDeepLink?.fencerName ?? null
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeSettingsModal, setActiveSettingsModal] = useState<
     "costs" | "fencers" | "analysis" | null
@@ -76,9 +130,21 @@ export function App() {
     default_weapon: "Women's Foil",
   });
   const [minSplashDone, setMinSplashDone] = useState(
-    () => typeof window !== "undefined" && window.location.pathname === "/forbidden"
+    () =>
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/forbidden" || initialDeepLink !== null)
   );
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (authState === "authed") {
+      try {
+        window.sessionStorage.removeItem(PENDING_DEEP_LINK_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [authState]);
 
   useEffect(() => {
     if (minSplashDone) return;
@@ -125,22 +191,47 @@ export function App() {
       // ignore storage errors
     }
     if (window.location.pathname !== "/forbidden") {
-      const nextUrl = `${window.location.pathname}${window.location.search}#${activeTab}`;
+      const params = new URLSearchParams(window.location.search);
+      params.delete("opponentId");
+      if (activeTab === "dossiers" && selectedOpponentId !== null) {
+        params.set("opponent", String(selectedOpponentId));
+        if (selectedOpponentFencer) {
+          params.set("fencer", selectedOpponentFencer);
+        } else {
+          params.delete("fencer");
+        }
+      } else {
+        params.delete("opponent");
+        params.delete("fencer");
+      }
+      const queryStr = params.toString();
+      const nextUrl = `${window.location.pathname}${queryStr ? `?${queryStr}` : ""}#${activeTab}`;
       if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
         window.history.replaceState(null, "", nextUrl);
       }
     }
-  }, [activeTab]);
+  }, [activeTab, selectedOpponentId, selectedOpponentFencer]);
 
   useEffect(() => {
-    function handleHashChange() {
+    function handleNavigationChange() {
+      const deepLink = parseOpponentDeepLinkFromSearch(window.location.search);
+      if (deepLink) {
+        setSelectedOpponentId(deepLink.opponentId);
+        setSelectedOpponentFencer(deepLink.fencerName);
+        setActiveTab("dossiers");
+        return;
+      }
       const hashTab = window.location.hash.replace(/^#/, "");
       if (isActiveTab(hashTab)) {
         setActiveTab(hashTab);
       }
     }
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    window.addEventListener("hashchange", handleNavigationChange);
+    window.addEventListener("popstate", handleNavigationChange);
+    return () => {
+      window.removeEventListener("hashchange", handleNavigationChange);
+      window.removeEventListener("popstate", handleNavigationChange);
+    };
   }, []);
 
   const authErrorParam = useMemo(() => {
