@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import {
   BarChart3,
   ChevronRight,
@@ -8,7 +8,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { listBouts, listScoutingReports } from "../api";
 import {
   buildFencerOptions,
   type AnalysisJob,
@@ -20,6 +19,9 @@ import {
 interface HomeTabProps {
   fencers: Fencer[];
   opponents: OpponentSummary[];
+  bouts: BoutSummary[];
+  boutsLoaded: boolean;
+  scoutingReports: OpponentSummary[];
   jobs: AnalysisJob[];
   onNavigateTab: (tab: "library" | "dossiers" | "dashboard" | "submit") => void;
   onOpenOpponent: (opponentId: number, fencerName?: string) => void;
@@ -38,44 +40,26 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export function HomeTab({
   fencers,
   opponents,
+  bouts,
+  boutsLoaded,
+  scoutingReports,
   jobs,
   onNavigateTab,
   onOpenOpponent,
 }: HomeTabProps) {
   const [selectedFencer, setSelectedFencer] = useState<string>("all");
-  const [allBouts, setAllBouts] = useState<BoutSummary[]>([]);
-  const [allScoutingReports, setAllScoutingReports] = useState<OpponentSummary[]>([]);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [lookupQuery, setLookupQuery] = useState("");
 
   const fencerOptions = useMemo(() => buildFencerOptions(fencers), [fencers]);
 
-  // Fetch all bouts & scouting reports once (and refresh silently when data changes)
-  // so switching All / Natalie / Rylie updates every tile instantaneously without flashing.
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      listBouts({ fencer: "all" }).catch(() => [] as BoutSummary[]),
-      listScoutingReports("all").catch(() => [] as OpponentSummary[]),
-    ]).then(([boutRows, reportRows]) => {
-      if (!active) return;
-      setAllBouts(boutRows);
-      setAllScoutingReports(reportRows);
-      setInitialLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [opponents.length]);
-
   const normalizedSelected = selectedFencer.toLowerCase();
 
   const filteredBouts = useMemo(() => {
-    if (selectedFencer === "all") return allBouts;
-    return allBouts.filter(
+    if (selectedFencer === "all") return bouts;
+    return bouts.filter(
       (b) => b.fencer_name.trim().toLowerCase() === normalizedSelected
     );
-  }, [allBouts, selectedFencer, normalizedSelected]);
+  }, [bouts, selectedFencer, normalizedSelected]);
 
   const totalTouches = useMemo(
     () =>
@@ -106,10 +90,10 @@ export function HomeTab({
 
   const sortedReports = useMemo(() => {
     const source =
-      allScoutingReports.length > 0
+      scoutingReports.length > 0
         ? selectedFencer === "all"
-          ? allScoutingReports
-          : allScoutingReports.filter(
+          ? scoutingReports
+          : scoutingReports.filter(
               (r) => (r.fencer_name || "").trim().toLowerCase() === normalizedSelected
             )
         : selectedFencer === "all"
@@ -120,7 +104,7 @@ export function HomeTab({
       const bDate = b.dossier_updated_at || b.last_bout_date || "";
       return bDate.localeCompare(aDate);
     });
-  }, [allScoutingReports, opponents, selectedFencer, normalizedSelected]);
+  }, [scoutingReports, opponents, selectedFencer, normalizedSelected]);
 
   const uniqueOpponentCount = useMemo(() => {
     const ids = new Set(sortedReports.map((r) => r.id));
@@ -212,7 +196,7 @@ export function HomeTab({
               Bout Library
             </div>
             <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight tabular-nums">
-              {initialLoading ? "…" : filteredBouts.length}
+              {!boutsLoaded ? "…" : filteredBouts.length}
               <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
                 {filteredBouts.length === 1 ? "bout" : "bouts"}
               </span>
@@ -237,7 +221,7 @@ export function HomeTab({
               Scouting
             </div>
             <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight tabular-nums">
-              {initialLoading ? "…" : uniqueOpponentCount}
+              {!boutsLoaded ? "…" : uniqueOpponentCount}
               <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
                 {uniqueOpponentCount === 1 ? "opponent" : "opponents"}
               </span>
@@ -262,7 +246,7 @@ export function HomeTab({
               Insights
             </div>
             <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight tabular-nums">
-              {initialLoading ? "…" : totalTouches}
+              {!boutsLoaded ? "…" : totalTouches}
               <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
                 {totalTouches === 1 ? "touch" : "touches"}
               </span>
@@ -294,7 +278,7 @@ export function HomeTab({
               Add Bouts
             </div>
             <div className="font-mono text-xl font-bold text-slate-900 mt-1 leading-tight tabular-nums">
-              {initialLoading ? "…" : addedLast30Days}
+              {!boutsLoaded ? "…" : addedLast30Days}
               <span className="font-sans text-xs font-semibold text-slate-500 ml-1">
                 added in last 30 days
               </span>

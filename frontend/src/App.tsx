@@ -15,9 +15,11 @@ import {
   ApiError,
   getAuthMe,
   getPublicConfig,
+  listBouts,
   listFencers,
   listJobs,
   listOpponents,
+  listScoutingReports,
   logout,
 } from "./api";
 import { AnalysisCostsModal } from "./components/AnalysisCostsModal";
@@ -29,17 +31,47 @@ import { HabitDashboardTab } from "./components/HabitDashboardTab";
 import { HomeTab } from "./components/HomeTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
-import type { AnalysisJob, AuthUser, Fencer, OpponentSummary, PublicAppConfig } from "./types";
+import type {
+  AnalysisJob,
+  AuthUser,
+  BoutSummary,
+  Fencer,
+  OpponentSummary,
+  PublicAppConfig,
+} from "./types";
 
 type ActiveTab = "home" | "submit" | "library" | "dashboard" | "dossiers";
 
 const VALID_TABS: readonly ActiveTab[] = ["home", "library", "dossiers", "dashboard", "submit"];
 const ACTIVE_TAB_STORAGE_KEY = "kf_active_tab";
 const PENDING_DEEP_LINK_KEY = "kf_pending_deep_link";
+const BOUTS_CACHE_KEY = "kf_cache_bouts_v1";
+const SCOUTING_CACHE_KEY = "kf_cache_scouting_v1";
 
 interface OpponentDeepLink {
   opponentId: number;
   fencerName: string | null;
+}
+
+function readCachedArray<T>(key: string): T[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedArray<T>(key: string, rows: T[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(rows));
+  } catch {
+    // ignore quota / storage errors
+  }
 }
 
 function isActiveTab(value: string | null | undefined): value is ActiveTab {
@@ -112,6 +144,13 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => getInitialActiveTab(initialDeepLink));
   const [fencers, setFencers] = useState<Fencer[]>([]);
   const [opponents, setOpponents] = useState<OpponentSummary[]>([]);
+  const [bouts, setBouts] = useState<BoutSummary[]>(() => readCachedArray<BoutSummary>(BOUTS_CACHE_KEY));
+  const [boutsLoaded, setBoutsLoaded] = useState<boolean>(
+    () => readCachedArray<BoutSummary>(BOUTS_CACHE_KEY).length > 0
+  );
+  const [scoutingReports, setScoutingReports] = useState<OpponentSummary[]>(() =>
+    readCachedArray<OpponentSummary>(SCOUTING_CACHE_KEY)
+  );
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
   const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(
@@ -249,14 +288,33 @@ export function App() {
     setOpponents(rows);
   }, []);
 
+  const refreshBouts = useCallback(async () => {
+    const rows = await listBouts({ fencer: "all" });
+    setBouts(rows);
+    setBoutsLoaded(true);
+    writeCachedArray(BOUTS_CACHE_KEY, rows);
+  }, []);
+
+  const refreshScoutingReports = useCallback(async () => {
+    const rows = await listScoutingReports("all");
+    setScoutingReports(rows);
+    writeCachedArray(SCOUTING_CACHE_KEY, rows);
+  }, []);
+
   const refreshJobs = useCallback(async () => {
     const rows = await listJobs();
     setJobs(rows);
   }, []);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshFencers(), refreshOpponents(), refreshJobs()]);
-  }, [refreshFencers, refreshOpponents, refreshJobs]);
+    await Promise.all([
+      refreshFencers(),
+      refreshOpponents(),
+      refreshJobs(),
+      refreshBouts(),
+      refreshScoutingReports(),
+    ]);
+  }, [refreshFencers, refreshOpponents, refreshJobs, refreshBouts, refreshScoutingReports]);
 
   useEffect(() => {
     if (window.location.pathname === "/forbidden") {
@@ -313,14 +371,23 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [authState, activeJobsCount, refreshJobs]);
 
-  // Refresh opponents list only when a background job completes
+  // Refresh bouts, opponents, and scouting reports when a background job completes
   useEffect(() => {
     if (authState !== "authed" || completedJobsCount === 0) return;
-    void refreshOpponents();
-  }, [authState, completedJobsCount, refreshOpponents]);
+    void Promise.all([refreshOpponents(), refreshBouts(), refreshScoutingReports()]);
+  }, [authState, completedJobsCount, refreshOpponents, refreshBouts, refreshScoutingReports]);
 
   async function handleLogout() {
     await logout();
+    try {
+      window.localStorage.removeItem(BOUTS_CACHE_KEY);
+      window.localStorage.removeItem(SCOUTING_CACHE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setBouts([]);
+    setBoutsLoaded(false);
+    setScoutingReports([]);
     setUser(null);
     setForbiddenEmail(null);
     if (window.location.pathname === "/forbidden") {
@@ -510,6 +577,9 @@ export function App() {
           <HomeTab
             fencers={fencers}
             opponents={opponents}
+            bouts={bouts}
+            boutsLoaded={boutsLoaded}
+            scoutingReports={scoutingReports}
             jobs={jobs}
             onNavigateTab={setActiveTab}
             onOpenOpponent={handleOpenOpponent}
@@ -524,8 +594,12 @@ export function App() {
             onRefreshFencers={refreshFencers}
             onRefreshOpponents={refreshOpponents}
             onRefreshJobs={async () => {
-              await refreshJobs();
-              await refreshOpponents();
+              await Promise.all([
+                refreshJobs(),
+                refreshOpponents(),
+                refreshBouts(),
+                refreshScoutingReports(),
+              ]);
             }}
             onOpenBout={handleOpenBout}
             onOpenOpponent={handleOpenOpponent}
@@ -536,11 +610,15 @@ export function App() {
           <BoutLibraryTab
             fencers={fencers}
             opponents={opponents}
+            bouts={bouts}
+            boutsLoaded={boutsLoaded}
             userEmail={user.email}
             selectedBoutId={selectedBoutId}
             onSelectBout={setSelectedBoutId}
             onOpenOpponent={handleOpenOpponent}
-            onDataChanged={refreshOpponents}
+            onDataChanged={async () => {
+              await Promise.all([refreshOpponents(), refreshBouts(), refreshScoutingReports()]);
+            }}
           />
         ) : null}
 

@@ -21,7 +21,6 @@ import {
   deleteBout,
   emailBoutReport,
   getBoutDetail,
-  listBouts,
   patchBoutMetadata,
   patchTouch,
   resynthesizeBoutDossier,
@@ -111,6 +110,8 @@ function splitFinalScore(raw?: string | null): { mainScore: string; periodScores
 interface BoutLibraryTabProps {
   fencers: Fencer[];
   opponents: OpponentSummary[];
+  bouts: BoutSummary[];
+  boutsLoaded: boolean;
   userEmail: string;
   selectedBoutId: string | null;
   onSelectBout: (boutId: string | null) => void;
@@ -125,6 +126,8 @@ function isPoolEvent(tournamentEvent: string): boolean {
 export function BoutLibraryTab({
   fencers,
   opponents,
+  bouts,
+  boutsLoaded,
   selectedBoutId,
   onSelectBout,
   onOpenOpponent,
@@ -178,8 +181,6 @@ export function BoutLibraryTab({
   const [tournamentQuery, setTournamentQuery] = useState<string>("");
   const [needsVerificationOnly, setNeedsVerificationOnly] = useState<boolean>(false);
 
-  const [bouts, setBouts] = useState<BoutSummary[]>([]);
-  const [loadingList, setLoadingList] = useState<boolean>(true);
   const [boutDetail, setBoutDetail] = useState<BoutDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [savingTouchId, setSavingTouchId] = useState<number | null>(null);
@@ -294,36 +295,31 @@ export function BoutLibraryTab({
   const [editDate, setEditDate] = useState<string>("");
   const [editScore, setEditScore] = useState<string>("");
 
-  async function fetchBouts() {
-    setLoadingList(true);
-    try {
-      const rows = await listBouts({
-        fencer: filterFencer,
-        opponent: filterOpponent,
-        date_from: dateFrom,
-        date_to: dateTo,
-        needs_verification: needsVerificationOnly,
-      });
-      setBouts(rows);
-    } finally {
-      setLoadingList(false);
-    }
-  }
-
-  useEffect(() => {
-    void fetchBouts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterFencer, filterOpponent, dateFrom, dateTo, needsVerificationOnly]);
-
   const filteredBouts = useMemo(() => {
+    const fLower = filterFencer.trim().toLowerCase();
+    const oppQuery = filterOpponent.trim().toLowerCase();
     const tQuery = tournamentQuery.trim().toLowerCase();
     return bouts.filter((b) => {
+      if (filterFencer !== "all" && b.fencer_name.trim().toLowerCase() !== fLower) return false;
+      if (oppQuery && !b.opponent_name.toLowerCase().includes(oppQuery)) return false;
+      if (dateFrom && b.bout_date < dateFrom) return false;
+      if (dateTo && b.bout_date > dateTo) return false;
+      if (needsVerificationOnly && (b.verification_count ?? 0) <= 0) return false;
       if (roundFilter === "pools" && !isPoolEvent(b.tournament_event)) return false;
       if (roundFilter === "de" && isPoolEvent(b.tournament_event)) return false;
       if (tQuery && !b.tournament_event.toLowerCase().includes(tQuery)) return false;
       return true;
     });
-  }, [bouts, roundFilter, tournamentQuery]);
+  }, [
+    bouts,
+    filterFencer,
+    filterOpponent,
+    dateFrom,
+    dateTo,
+    needsVerificationOnly,
+    roundFilter,
+    tournamentQuery,
+  ]);
 
   const activeAdvancedCount =
     (dateFrom ? 1 : 0) +
@@ -409,7 +405,6 @@ export function BoutLibraryTab({
           ? "Bout details, Bout Report, and Scouting Reports updated."
           : "Bout details updated."
       );
-      await fetchBouts();
       await onDataChanged();
     } catch (err) {
       setMetaError(err instanceof Error ? err.message : "Could not save bout details.");
@@ -429,7 +424,6 @@ export function BoutLibraryTab({
       setBoutDetail(res.bout);
       setEditedSinceSync(true);
       setStatusMessage("Touch saved. Click 'Update All Reports' to refresh Bout Report, Scouting Report, and Insights.");
-      await fetchBouts();
       await onDataChanged();
     } finally {
       setSavingTouchId(null);
@@ -447,7 +441,6 @@ export function BoutLibraryTab({
       }
       setEditedSinceSync(false);
       setStatusMessage("Bout Report, Scouting Report, and Fencing Insights updated!");
-      await fetchBouts();
       await onDataChanged();
     } finally {
       setResynthesizing(false);
@@ -470,7 +463,6 @@ export function BoutLibraryTab({
       if (selectedBoutId === boutId) {
         onSelectBout(null);
       }
-      await fetchBouts();
       await onDataChanged();
     } finally {
       setDeletingBoutId(null);
@@ -1385,7 +1377,7 @@ export function BoutLibraryTab({
       </section>
 
       {/* Bouts List */}
-      {loadingList ? (
+      {!boutsLoaded ? (
         <div className="bg-white border border-strip-hairline rounded-2xl p-10 flex items-center justify-center text-slate-500 gap-2">
           <Loader2 className="w-5 h-5 animate-spin" /> Loading bout library...
         </div>

@@ -1378,7 +1378,11 @@ class SQLiteFencingRepository:
         with self._connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT b.*,
+                SELECT b.id, b.job_id, b.fencer_name, b.opponent_id, b.opponent_name,
+                       b.opponent_handedness, b.fencer_side, b.visual_identifier,
+                       b.tournament_event, b.final_score, b.bout_date,
+                       b.clip_filenames_json, b.video_gcs_paths_json, b.bout_summary,
+                       b.created_at, b.updated_at,
                        COUNT(t.id) AS touch_count,
                        SUM(CASE WHEN t.result = 'touch_for' THEN 1 ELSE 0 END) AS touches_for,
                        SUM(CASE WHEN t.result = 'touch_against' THEN 1 ELSE 0 END) AS touches_against,
