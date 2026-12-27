@@ -558,3 +558,60 @@ export function parseTimestampToSeconds(timestamp: string): number {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return 0;
 }
+
+const PROSE_ENUM_REPLACEMENTS: Record<string, string> = {
+  own_warning_box: "own warning box",
+  own_half: "own half",
+  opponent_half: "opponent's half",
+  opponent_warning_box: "opponent's warning box",
+  defending_half: "own half",
+  attacking_half: "opponent's half",
+  off_the_line: "off the line",
+  own_march: "own march",
+  defense_vs_march: "defense vs. march",
+  pull_short_takeover: "pull-short takeover",
+  counterattack_aip: "counterattack / attack-in-prep",
+  close_quarters: "close quarters",
+  high_panic_parry: "high panic parry",
+  collapsed_distance: "collapsed distance",
+  passive_retreat: "passive retreat",
+  static_feet: "static feet",
+  predictable_tempo: "predictable tempo",
+  counter_into_lunge: "counterattack into lunge",
+  late_takeover: "late takeover",
+  telegraphed_finish: "telegraphed finish",
+  missed_search: "missed search",
+  rushed_riposte: "rushed riposte",
+  late_finish: "late finish",
+  positive_compact_parry_riposte: "compact parry-riposte",
+  positive_controlled_march: "controlled march",
+  positive_distance_pull: "distance pull",
+  positive_fast_initiative: "fast initiative",
+  positive_aip_disruption: "attack-in-prep disruption",
+  direct_attack: "direct attack",
+  compound_feint: "compound feint",
+  beat_attack: "beat attack",
+  parry_4_riposte: "parry-4 riposte",
+  parry_6_riposte: "parry-6 riposte",
+  circle_6_riposte: "circle-6 riposte",
+  other_parry_riposte: "parry-riposte",
+  attack_in_prep: "attack-in-prep",
+  inside_chest: "inside chest",
+  outside_chest: "outside chest",
+  low_line: "low line",
+  shoulder_flick: "shoulder flick",
+  touch_for: "touch scored",
+  touch_against: "touch received",
+};
+
+const PROSE_ENUM_REGEX = new RegExp(
+  `\\b(${Object.keys(PROSE_ENUM_REPLACEMENTS).join("|")})\\b`,
+  "gi"
+);
+
+export function cleanProseText(text: string): string {
+  if (!text) return text;
+  return text.replace(PROSE_ENUM_REGEX, (match) => {
+    return PROSE_ENUM_REPLACEMENTS[match.toLowerCase()] ?? match;
+  });
+}

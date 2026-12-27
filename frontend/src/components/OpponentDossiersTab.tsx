@@ -15,6 +15,7 @@ import {
 } from "../api";
 import {
   buildFencerOptions,
+  cleanProseText,
   formatEnumLabel,
   type Fencer,
   type OpponentScoutingCard,
@@ -69,21 +70,23 @@ function formatScoutingCardForClipboard(card: OpponentScoutingCard): string {
   ];
   if (dossier) {
     lines.push("PROFILE:");
-    lines.push(dossier.opponent_style_profile);
+    lines.push(cleanProseText(dossier.opponent_style_profile));
     lines.push("");
     lines.push("REMATCH GAME PLAN (CUES):");
     dossier.rematch_game_plan.forEach((cue, i) => {
-      lines.push(`${i + 1}. [${cue.strip_zone}] ${cue.cue_title} — ${cue.execution_detail}`);
+      lines.push(
+        `${i + 1}. [${formatEnumLabel(cue.strip_zone)}] ${cleanProseText(cue.cue_title)} — ${cleanProseText(cue.execution_detail)}`
+      );
     });
     lines.push("");
     lines.push("WHAT WORKED PREVIOUSLY:");
-    dossier.what_has_worked.forEach((w) => lines.push(`- ${w}`));
+    dossier.what_has_worked.forEach((w) => lines.push(`- ${cleanProseText(w)}`));
     lines.push("");
     lines.push("HOW THEY ADJUSTED:");
-    lines.push(dossier.evolution_and_adjustments);
+    lines.push(cleanProseText(dossier.evolution_and_adjustments));
     lines.push("");
     lines.push("TRAPS TO AVOID:");
-    dossier.traps_to_avoid.forEach((t) => lines.push(`- ${t}`));
+    dossier.traps_to_avoid.forEach((t) => lines.push(`- ${cleanProseText(t)}`));
   }
   if (top_tendencies.length > 0) {
     lines.push("");
@@ -378,7 +381,7 @@ export function OpponentDossiersTab({
 
               {card.dossier ? (
                 <p className="mt-3 text-sm leading-relaxed text-slate-700">
-                  {card.dossier.opponent_style_profile}
+                  {cleanProseText(card.dossier.opponent_style_profile)}
                 </p>
               ) : (
                 <p className="mt-3 text-sm text-slate-500">
@@ -406,13 +409,13 @@ export function OpponentDossiersTab({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                           <span className="text-sm font-bold text-slate-900">
-                            {idx + 1}. {cue.cue_title}
+                            {idx + 1}. {cleanProseText(cue.cue_title)}
                           </span>
                           <span className="font-mono text-[11px] font-semibold bg-sky-100 text-sky-900 px-2 py-0.5 rounded">
-                            {cue.strip_zone}
+                            {formatEnumLabel(cue.strip_zone)}
                           </span>
                         </div>
-                        <p className="text-sm text-slate-700">{cue.execution_detail}</p>
+                        <p className="text-sm text-slate-700">{cleanProseText(cue.execution_detail)}</p>
                       </div>
                     ))}
                   </div>
@@ -426,7 +429,7 @@ export function OpponentDossiersTab({
                     </h3>
                     <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                       {card.dossier.what_has_worked.map((item, idx) => (
-                        <li key={idx}>{item}</li>
+                        <li key={idx}>{cleanProseText(item)}</li>
                       ))}
                     </ul>
                   </section>
@@ -437,7 +440,7 @@ export function OpponentDossiersTab({
                     </h3>
                     <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                       {card.dossier.traps_to_avoid.map((item, idx) => (
-                        <li key={idx}>{item}</li>
+                        <li key={idx}>{cleanProseText(item)}</li>
                       ))}
                     </ul>
                   </section>
@@ -449,7 +452,7 @@ export function OpponentDossiersTab({
                     How They Adjusted &amp; Tendencies to Watch
                   </h3>
                   <p className="text-sm leading-relaxed text-slate-700">
-                    {card.dossier.evolution_and_adjustments}
+                    {cleanProseText(card.dossier.evolution_and_adjustments)}
                   </p>
 
                   {card.top_tendencies.length > 0 ? (
@@ -565,7 +568,7 @@ export function OpponentDossiersTab({
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -577,7 +580,7 @@ export function OpponentDossiersTab({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setFencerFilter(opt.value)}
-                  className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                  className={`h-full px-3 sm:px-3.5 inline-flex items-center justify-center rounded-lg text-xs font-bold whitespace-nowrap transition ${
                     active
                       ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                       : "text-slate-200 hover:text-white"
@@ -601,20 +604,20 @@ export function OpponentDossiersTab({
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }
               }}
-              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+              className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
                 showSearch || searchQuery
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-4 h-4" />
               <span className="hidden sm:inline">Search</span>
               {searchQuery && !showSearch ? (
                 <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
               ) : null}
             </button>
 
-            <div className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0">
+            <div className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0">
               {(
                 [
                   { value: "", label: "All" },
@@ -628,7 +631,7 @@ export function OpponentDossiersTab({
                     key={opt.label}
                     type="button"
                     onClick={() => setHandednessFilter(opt.value)}
-                    className={`h-full px-2 sm:px-2.5 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
+                    className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
                       active
                         ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                         : "text-slate-200 hover:text-white"

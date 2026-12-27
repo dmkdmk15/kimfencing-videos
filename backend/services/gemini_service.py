@@ -550,7 +550,12 @@ class GeminiFencingService:
                         "and 3-5 for_next_time rematch adjustments written directly to our fencer in "
                         "'Actionable Cue Title: specific tactical and execution detail referencing timestamps' format. "
                         "Keep each touch's action_summary crisp and concise (1-2 short sentences) so full multi-period DE "
-                        "bouts stay compact and never truncate."
+                        "bouts stay compact and never truncate. "
+                        "PLAIN ENGLISH IN PROSE: NEVER write internal snake_case schema tokens (such as opponent_half, "
+                        "own_warning_box, passive_retreat, off_the_line, or high_panic_parry) inside free-text prose fields "
+                        "(bout_summary, what_worked, tactical_mistakes, execution_errors, opponent_adjustments, for_next_time, "
+                        "key_turning_points, or action_summary)—always use natural fencing English (e.g., 'the opponent's half', "
+                        "'your warning box', 'passive retreat', 'off the line')."
                     ),
                 }
             )

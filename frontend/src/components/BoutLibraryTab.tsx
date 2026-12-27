@@ -34,6 +34,7 @@ import {
   ACTION_TYPE_OPTIONS,
   BOUT_PHASES,
   buildFencerOptions,
+  cleanProseText,
   HABIT_TAG_OPTIONS,
   parseOpponentName,
   parseTimestampToSeconds,
@@ -874,7 +875,9 @@ export function BoutLibraryTab({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                   Executive Summary
                 </h3>
-                <p className="text-sm leading-relaxed text-slate-800">{boutDetail.bout_summary}</p>
+                <p className="text-sm leading-relaxed text-slate-800">
+                  {cleanProseText(boutDetail.bout_summary)}
+                </p>
               </div>
 
               {/* Score Progression Chart (replaces Key Touches) */}
@@ -894,7 +897,8 @@ export function BoutLibraryTab({
                     For Next Time
                   </h3>
                   <ul className="space-y-2.5 text-sm text-slate-800 list-disc pl-4">
-                    {boutDetail.for_next_time.map((item, i) => {
+                    {boutDetail.for_next_time.map((rawItem, i) => {
+                      const item = cleanProseText(rawItem);
                       const colonIdx = item.indexOf(":");
                       if (colonIdx > 0 && colonIdx < 90) {
                         const title = item.slice(0, colonIdx);
@@ -986,7 +990,7 @@ export function BoutLibraryTab({
                   </h3>
                   <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                     {boutDetail.what_worked.map((item, i) => (
-                      <li key={i}>{item}</li>
+                      <li key={i}>{cleanProseText(item)}</li>
                     ))}
                   </ul>
                 </div>
@@ -997,7 +1001,7 @@ export function BoutLibraryTab({
                   </h3>
                   <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                     {boutDetail.opponent_adjustments.map((item, i) => (
-                      <li key={i}>{item}</li>
+                      <li key={i}>{cleanProseText(item)}</li>
                     ))}
                   </ul>
                 </div>
@@ -1008,7 +1012,7 @@ export function BoutLibraryTab({
                   </h3>
                   <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                     {boutDetail.tactical_mistakes.map((item, i) => (
-                      <li key={i}>{item}</li>
+                      <li key={i}>{cleanProseText(item)}</li>
                     ))}
                   </ul>
                 </div>
@@ -1019,7 +1023,7 @@ export function BoutLibraryTab({
                   </h3>
                   <ul className="space-y-1.5 text-sm text-slate-800 list-disc pl-4">
                     {boutDetail.execution_errors.map((item, i) => (
-                      <li key={i}>{item}</li>
+                      <li key={i}>{cleanProseText(item)}</li>
                     ))}
                   </ul>
                 </div>
@@ -1205,7 +1209,7 @@ export function BoutLibraryTab({
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -1217,7 +1221,7 @@ export function BoutLibraryTab({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setFilterFencer(opt.value)}
-                  className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                  className={`h-full px-3 sm:px-3.5 inline-flex items-center justify-center rounded-lg text-xs font-bold whitespace-nowrap transition ${
                     active
                       ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                       : "text-slate-200 hover:text-white"
@@ -1241,13 +1245,13 @@ export function BoutLibraryTab({
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }
               }}
-              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+              className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
                 showSearch || filterOpponent
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-4 h-4" />
               <span className="hidden sm:inline">Search</span>
               {filterOpponent && !showSearch ? (
                 <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
@@ -1257,13 +1261,13 @@ export function BoutLibraryTab({
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+              className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
                 showAdvanced || activeAdvancedCount > 0
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-4 h-4" />
               <span>Filters</span>
               {activeAdvancedCount > 0 ? (
                 <span className="font-mono text-[10px] bg-pink-500 text-white px-1.5 rounded-full">
@@ -1438,7 +1442,7 @@ export function BoutLibraryTab({
                 })()}
               </div>
 
-              <p className="text-sm text-slate-600 line-clamp-2">{bout.bout_summary}</p>
+              <p className="text-sm text-slate-600 line-clamp-2">{cleanProseText(bout.bout_summary)}</p>
 
               {(() => {
                 const tac = bout.tactical_touch_errors || 0;
