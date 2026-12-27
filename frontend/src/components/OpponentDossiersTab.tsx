@@ -256,13 +256,13 @@ export function OpponentDossiersTab({
 
   if (selectedOpponentId) {
     return (
-      <div className="space-y-4">
-        <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10">
+      <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
+        <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur">
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap">
             <button
               type="button"
               onClick={() => onSelectOpponent(null, null)}
-              className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               <span>Directory</span>
@@ -274,7 +274,7 @@ export function OpponentDossiersTab({
                   type="button"
                   disabled={sendingEmail}
                   onClick={() => void handleEmailScoutingReport()}
-                  className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+                  className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
                 >
                   {sendingEmail ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600 shrink-0" />
@@ -286,7 +286,7 @@ export function OpponentDossiersTab({
                 <button
                   type="button"
                   onClick={() => void handleCopyCard()}
-                  className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-600 bg-slate-800 px-3 sm:px-3.5 text-xs font-semibold text-white hover:bg-slate-700 whitespace-nowrap"
+                  className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-600 bg-slate-800 px-3 sm:px-3.5 text-xs font-semibold text-white hover:bg-slate-700 whitespace-nowrap"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -564,13 +564,13 @@ export function OpponentDossiersTab({
   }
 
   return (
-    <div className="space-y-4">
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
+    <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -606,20 +606,20 @@ export function OpponentDossiersTab({
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }
               }}
-              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                 showSearch || searchQuery
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Search</span>
               {searchQuery && !showSearch ? (
                 <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
               ) : null}
             </button>
 
-            <div className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0">
+            <div className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0">
               {(
                 [
                   { value: "", label: "All" },

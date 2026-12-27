@@ -524,13 +524,13 @@ export function BoutLibraryTab({
 
   if (selectedBoutId) {
     return (
-      <div className="space-y-4">
-        <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10">
+      <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
+        <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur">
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap">
             <button
               type="button"
               onClick={() => onSelectBout(null)}
-              className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-3 sm:px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               <span>Bout Library</span>
@@ -542,7 +542,7 @@ export function BoutLibraryTab({
                   type="button"
                   disabled={sendingEmail}
                   onClick={() => void handleEmailBout()}
-                  className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+                  className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
                 >
                   {sendingEmail ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600 shrink-0" />
@@ -554,7 +554,7 @@ export function BoutLibraryTab({
                 <button
                   type="button"
                   onClick={() => onOpenOpponent(boutDetail.opponent_id, boutDetail.fencer_name)}
-                  className="h-10 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                  className="h-9 inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
                 >
                   <UserCheck className="w-3.5 h-3.5 text-sky-700 shrink-0" />
                   <span className="sm:hidden">Scouting</span>
@@ -571,7 +571,7 @@ export function BoutLibraryTab({
                   }
                   title="Delete bout report"
                   aria-label="Delete bout report"
-                  className="h-10 w-10 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-50 shrink-0"
+                  className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-50 shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1204,14 +1204,14 @@ export function BoutLibraryTab({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
       {/* Sticky Compact Filter Bar + Expandable Search & Filters */}
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -1247,13 +1247,13 @@ export function BoutLibraryTab({
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }
               }}
-              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                 showSearch || filterOpponent
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Search</span>
               {filterOpponent && !showSearch ? (
                 <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
@@ -1263,13 +1263,13 @@ export function BoutLibraryTab({
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                 showAdvanced || activeAdvancedCount > 0
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
               }`}
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Filters</span>
               {activeAdvancedCount > 0 ? (
                 <span className="font-mono text-[10px] bg-pink-500 text-white px-1.5 rounded-full">

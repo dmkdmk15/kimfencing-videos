@@ -140,15 +140,15 @@ export function HomeTab({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
       {/* Sticky Header row: Dashboard title + Fencer scope pills */}
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
           <h1 className="text-xl font-extrabold tracking-tight text-white">Dashboard</h1>
           <div
             role="group"
             aria-label="Filter dashboard metrics by fencer"
-            className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
           >
             <button
               type="button"
@@ -179,7 +179,7 @@ export function HomeTab({
         </div>
       </section>
 
-      <div className="space-y-4 max-w-2xl mx-auto">
+      <div className="space-y-3 max-w-2xl mx-auto">
 
       {/* 2x2 Launchpad Tiles */}
       <div className="grid grid-cols-2 gap-3">
