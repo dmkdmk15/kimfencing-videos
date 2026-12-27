@@ -276,6 +276,26 @@ export function App() {
     };
   }, []);
 
+  // Lock vertical scrolling on the Home Dashboard so it stays fixed to a single screen
+  useEffect(() => {
+    const lockScroll = authState === "authed" && activeTab === "home";
+    if (lockScroll) {
+      window.scrollTo(0, 0);
+      document.documentElement.style.overflow = "hidden";
+      document.body.style.overflow = "hidden";
+      document.body.style.overscrollBehavior = "none";
+    } else {
+      document.documentElement.style.overflow = "";
+      document.body.style.overflow = "";
+      document.body.style.overscrollBehavior = "";
+    }
+    return () => {
+      document.documentElement.style.overflow = "";
+      document.body.style.overflow = "";
+      document.body.style.overscrollBehavior = "";
+    };
+  }, [authState, activeTab]);
+
   const authErrorParam = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("auth_error");
@@ -439,7 +459,13 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-strip-bg pb-24 md:pb-10">
+    <div
+      className={`bg-strip-bg ${
+        activeTab === "home"
+          ? "h-[100dvh] overflow-hidden overscroll-none"
+          : "min-h-screen pb-24 md:pb-10"
+      }`}
+    >
       {/* Top Bar — Clean 5-Tab Selector */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-strip-hairline">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
