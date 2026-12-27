@@ -154,7 +154,7 @@ export function HomeTab({
             onClick={() => setSelectedFencer("all")}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
               selectedFencer === "all"
-                ? "bg-white text-[#131A2D] shadow-sm"
+                ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                 : "text-slate-200 hover:text-white"
             }`}
           >
@@ -167,7 +167,7 @@ export function HomeTab({
               onClick={() => setSelectedFencer(opt.value)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
                 selectedFencer === opt.value
-                  ? "bg-white text-[#131A2D] shadow-sm"
+                  ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                   : "text-slate-200 hover:text-white"
               }`}
             >
