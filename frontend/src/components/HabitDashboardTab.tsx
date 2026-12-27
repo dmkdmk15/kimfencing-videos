@@ -95,13 +95,13 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   return (
     <div className="space-y-4">
       {/* Sticky Single-Row Filter Bar + Collapsible Filters Drawer */}
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 pt-5 sm:pt-6 pb-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
         <div className="flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Compact Fencer Toggle */}
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+            className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
           >
             {fencerOptions.map((opt) => (
               <button
@@ -125,7 +125,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
           </div>
 
           {/* Compact Time Window Toggle */}
-          <div className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 min-w-0 overflow-x-auto">
+          <div className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 min-w-0 overflow-x-auto">
             {TIMEFRAMES.map((tf) => {
               const isActive = !selectedTournament && timeframe === tf.value;
               return (
@@ -155,7 +155,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
             aria-label="Toggle filters"
             aria-expanded={showFilters}
             onClick={() => setShowFilters((v) => !v)}
-            className={`h-11 shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold transition ${
+            className={`h-10 shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold transition ${
               showFilters || activeFilterCount > 0
                 ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                 : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"

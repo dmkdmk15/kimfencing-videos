@@ -140,42 +140,46 @@ export function HomeTab({
   }
 
   return (
-    <div className="space-y-4 max-w-2xl mx-auto">
-      {/* Header row: Dashboard title + Fencer scope pills */}
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-extrabold tracking-tight text-white">Dashboard</h1>
-        <div
-          role="group"
-          aria-label="Filter dashboard metrics by fencer"
-          className="h-11 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => setSelectedFencer("all")}
-            className={`h-full px-3 sm:px-3.5 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
-              selectedFencer === "all"
-                ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
-                : "text-slate-200 hover:text-white"
-            }`}
+    <div className="space-y-4">
+      {/* Sticky Header row: Dashboard title + Fencer scope pills */}
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+          <h1 className="text-xl font-extrabold tracking-tight text-white">Dashboard</h1>
+          <div
+            role="group"
+            aria-label="Filter dashboard metrics by fencer"
+            className="h-10 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
           >
-            All
-          </button>
-          {fencerOptions.map((opt) => (
             <button
-              key={opt.value}
               type="button"
-              onClick={() => setSelectedFencer(opt.value)}
+              onClick={() => setSelectedFencer("all")}
               className={`h-full px-3 sm:px-3.5 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
-                selectedFencer === opt.value
+                selectedFencer === "all"
                   ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                   : "text-slate-200 hover:text-white"
               }`}
             >
-              {opt.label}
+              All
             </button>
-          ))}
+            {fencerOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setSelectedFencer(opt.value)}
+                className={`h-full px-3 sm:px-3.5 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
+                  selectedFencer === opt.value
+                    ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
+                    : "text-slate-200 hover:text-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
+
+      <div className="space-y-4 max-w-2xl mx-auto">
 
       {/* 2x2 Launchpad Tiles */}
       <div className="grid grid-cols-2 gap-3">
@@ -345,6 +349,7 @@ export function HomeTab({
             No matching opponents found.
           </p>
         ) : null}
+      </div>
       </div>
     </div>
   );
