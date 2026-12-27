@@ -141,8 +141,8 @@ export function HomeTab({
 
   return (
     <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
-      {/* Sticky Header row: Dashboard title + Fencer scope pills */}
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur">
+      {/* Header row: Dashboard title + Fencer scope pills */}
+      <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
           <h1 className="text-xl font-extrabold tracking-tight text-white">Dashboard</h1>
           <div

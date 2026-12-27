@@ -257,7 +257,7 @@ export function OpponentDossiersTab({
   if (selectedOpponentId) {
     return (
       <div className="space-y-3 [&>*:nth-child(2)]:!mt-0">
-        <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3 bg-[#131A2D]/95 backdrop-blur">
+        <section className="-mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-3">
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap">
             <button
               type="button"
