@@ -12,7 +12,6 @@ import {
 import {
   emailScoutingReport,
   getOpponentScoutingCard,
-  listScoutingReports,
 } from "../api";
 import {
   buildFencerOptions,
@@ -28,6 +27,8 @@ import { StripZonePerformance } from "./StripZonePerformance";
 interface OpponentDossiersTabProps {
   fencers: Fencer[];
   opponents: OpponentSummary[];
+  scoutingReports: OpponentSummary[];
+  scoutingReportsLoaded: boolean;
   userEmail: string;
   selectedOpponentId: number | null;
   selectedOpponentFencer: string | null;
@@ -110,7 +111,8 @@ function formatFirstName(fullName: string): string {
 
 export function OpponentDossiersTab({
   fencers,
-  opponents,
+  scoutingReports,
+  scoutingReportsLoaded,
   selectedOpponentId,
   selectedOpponentFencer,
   onSelectOpponent,
@@ -158,51 +160,17 @@ export function OpponentDossiersTab({
     }
   }, [fencerFilter]);
   const [handednessFilter, setHandednessFilter] = useState<"" | "Right" | "Left">("");
-  const [reports, setReports] = useState<OpponentSummary[]>([]);
-  const [loadingReports, setLoadingReports] = useState(true);
   const [card, setCard] = useState<OpponentScoutingCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const opponentsSignature = useMemo(
-    () => opponents.map((o) => `${o.id}:${o.dossier_updated_at || ""}:${o.bouts_count}`).join("|"),
-    [opponents]
-  );
-
-  useEffect(() => {
-    let active = true;
-    setLoadingReports(true);
-    listScoutingReports(fencerFilter || undefined)
-      .then((rows) => {
-        if (active) setReports(rows);
-      })
-      .finally(() => {
-        if (active) setLoadingReports(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [fencerFilter]);
-
-  useEffect(() => {
-    let active = true;
-    listScoutingReports(fencerFilter || undefined)
-      .then((rows) => {
-        if (active) setReports(rows);
-      })
-      .catch(() => {
-        // Keep current list visible on transient background refresh errors
-      });
-    return () => {
-      active = false;
-    };
-  }, [opponentsSignature]);
-
   const filteredOpponents = useMemo(() => {
+    const fLower = fencerFilter.trim().toLowerCase();
     const q = searchQuery.trim().toLowerCase();
-    return reports
+    return scoutingReports
       .filter((opp) => {
         if (!opp.dossier_updated_at) return false;
+        if (fLower && (opp.fencer_name || "").trim().toLowerCase() !== fLower) return false;
         if (handednessFilter && opp.handedness !== handednessFilter) return false;
         if (q) {
           const parsed = parseOpponentName(opp.name);
@@ -221,7 +189,7 @@ export function OpponentDossiersTab({
         if (firstCmp !== 0) return firstCmp;
         return (a.fencer_name || "").localeCompare(b.fencer_name || "", undefined, { sensitivity: "base" });
       });
-  }, [reports, searchQuery, handednessFilter]);
+  }, [scoutingReports, fencerFilter, searchQuery, handednessFilter]);
 
   useEffect(() => {
     if (!selectedOpponentId) {
@@ -696,7 +664,7 @@ export function OpponentDossiersTab({
         ) : null}
       </section>
 
-      {loadingReports ? (
+      {!scoutingReportsLoaded ? (
         <div className="bg-white border border-strip-hairline rounded-2xl p-10 flex items-center justify-center text-sm text-slate-500 gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading scouting reports...
         </div>

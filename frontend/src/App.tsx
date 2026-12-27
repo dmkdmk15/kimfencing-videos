@@ -151,6 +151,9 @@ export function App() {
   const [scoutingReports, setScoutingReports] = useState<OpponentSummary[]>(() =>
     readCachedArray<OpponentSummary>(SCOUTING_CACHE_KEY)
   );
+  const [scoutingReportsLoaded, setScoutingReportsLoaded] = useState<boolean>(
+    () => readCachedArray<OpponentSummary>(SCOUTING_CACHE_KEY).length > 0
+  );
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
   const [selectedOpponentId, setSelectedOpponentId] = useState<number | null>(
@@ -298,6 +301,7 @@ export function App() {
   const refreshScoutingReports = useCallback(async () => {
     const rows = await listScoutingReports("all");
     setScoutingReports(rows);
+    setScoutingReportsLoaded(true);
     writeCachedArray(SCOUTING_CACHE_KEY, rows);
   }, []);
 
@@ -388,6 +392,7 @@ export function App() {
     setBouts([]);
     setBoutsLoaded(false);
     setScoutingReports([]);
+    setScoutingReportsLoaded(false);
     setUser(null);
     setForbiddenEmail(null);
     if (window.location.pathname === "/forbidden") {
@@ -628,6 +633,8 @@ export function App() {
           <OpponentDossiersTab
             fencers={fencers}
             opponents={opponents}
+            scoutingReports={scoutingReports}
+            scoutingReportsLoaded={scoutingReportsLoaded}
             userEmail={user.email}
             selectedOpponentId={selectedOpponentId}
             selectedOpponentFencer={selectedOpponentFencer}
@@ -636,7 +643,9 @@ export function App() {
               setSelectedOpponentFencer(fencerName ?? null);
             }}
             onOpenBout={handleOpenBout}
-            onRefreshOpponents={refreshOpponents}
+            onRefreshOpponents={async () => {
+              await Promise.all([refreshOpponents(), refreshScoutingReports()]);
+            }}
           />
         ) : null}
       </main>
