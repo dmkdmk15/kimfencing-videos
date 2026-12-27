@@ -1018,6 +1018,72 @@ class FencingAppEndToEndTests(unittest.TestCase):
                 "More defensive against Natalie.",
             )
 
+    def test_filmer_audio_cues_and_rematch_context_prompting(self):
+        from backend.services.gemini_service import GeminiFencingService
+
+        svc = GeminiFencingService(SimpleNamespace())  # type: ignore[arg-type]
+        prompt = svc.build_bout_system_prompt(
+            metadata={
+                "fencer_name": "Rylie Kim",
+                "opponent_name": "Claire Zhu",
+                "opponent_handedness": "Left",
+                "fencer_side": "Auto",
+                "final_score": "15-12",
+            }
+        )
+        self.assertIn("FILMER AUDIO CUES (GROUND TRUTH)", prompt)
+        self.assertIn("Period 2, 4 to 2", prompt)
+        self.assertIn("Point Rylie, 3-2", prompt)
+        self.assertIn("Point on the left", prompt)
+        self.assertIn("No touch, yellow card", prompt)
+        self.assertIn("Off the back line", prompt)
+
+        self.assertEqual(GeminiFencingService.format_rematch_context(None, "Claire Zhu"), "")
+        self.assertEqual(
+            GeminiFencingService.format_rematch_context(
+                {"opponent_style_profile": "", "rematch_game_plan": [], "traps_to_avoid": []},
+                "Claire Zhu",
+            ),
+            "",
+        )
+
+        rematch_block = GeminiFencingService.format_rematch_context(
+            {
+                "opponent_style_profile": "Patient left-handed marcher who draws high parries.",
+                "rematch_game_plan": [
+                    {
+                        "cue_title": "Disrupt middle march",
+                        "strip_zone": "middle",
+                        "execution_detail": "Show false counterattack at 2m then finish.",
+                    },
+                    {
+                        "cue_title": "Stay compact in 6",
+                        "strip_zone": "own_half",
+                        "execution_detail": "Keep hand chest-height.",
+                    },
+                ],
+                "traps_to_avoid": ["High panic parries", "Single-tempo rushes off the line"],
+            },
+            "Claire Zhu",
+        )
+        self.assertIn("REMATCH CONTEXT (PRIOR SCOUTING REPORT vs. Claire Zhu):", rematch_block)
+        self.assertIn("Disrupt middle march: Show false counterattack at 2m then finish.", rematch_block)
+        self.assertIn("High panic parries | Single-tempo rushes off the line", rematch_block)
+        self.assertNotIn("cue_title", rematch_block)
+
+    def test_get_opponent_by_name_is_read_only_and_case_insensitive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = SQLiteFencingRepository(Path(tmp) / "opponents.db")
+            repo.init_db()
+            self.assertIsNone(repo.get_opponent_by_name("Brand New Opponent"))
+            self.assertEqual(len(repo.list_opponents()), 0)
+
+            created = repo.get_or_create_opponent("Claire Zhu", "Left")
+            found = repo.get_opponent_by_name("  claire   zhu ")
+            assert found is not None
+            self.assertEqual(found["id"], created["id"])
+            self.assertEqual(found["handedness"], "Left")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -148,6 +148,7 @@ class FencingRepositoryProtocol(Protocol):
         focus_areas: str,
     ) -> dict[str, Any]: ...
     def delete_fencer(self, fencer_id: int) -> tuple[bool, str]: ...
+    def get_opponent_by_name(self, name: str) -> Optional[dict[str, Any]]: ...
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
     def list_opponents(self, query: str = "") -> list[dict[str, Any]]: ...
     def list_scouting_reports(
@@ -811,6 +812,17 @@ class SQLiteFencingRepository:
             return True, ""
 
     # --- Opponents ---
+
+    def get_opponent_by_name(self, name: str) -> Optional[dict[str, Any]]:
+        cleaned = " ".join((name or "").strip().split())
+        if not cleaned:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM opponents WHERE LOWER(name) = LOWER(?)",
+                (cleaned,),
+            ).fetchone()
+            return dict(row) if row else None
 
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]:
         cleaned = " ".join(name.strip().split())

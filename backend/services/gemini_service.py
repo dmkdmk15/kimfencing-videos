@@ -349,16 +349,25 @@ class GeminiFencingService:
             f"turned on—such as when the referee issues a yellow card, annuls the hit (covering target, turning, corps-a-corps, "
             f"halt before hit), or the scoreboard does not increment. Conversely, DO log red-card penalty touches where a "
             f"point is awarded without a blade hit (note the penalty card in action_summary), "
-            f"(4) audio narration—referee verbal calls/score announcements, scoring-box buzzers, and especially "
-            f"point-by-point parent/filmer score narration in the video: IMPORTANT—when the parent/filmer narrates the "
-            f"score after touches, they ALWAYS say {fencer_name}'s score FIRST (e.g., '3-2' means {fencer_name} has 3 "
-            f"and {opponent_name} has 2), regardless of whether {fencer_name} is on the Left or Right side of the strip! "
-            f"Use this narrated score progression as a high-confidence anchor for both touch attribution and identifying "
-            f"which fencer is {fencer_name}, "
-            f"(4) en-garde start-line resets—in foil, off-target and simultaneous halts restart in place on the strip, whereas "
+            f"(4) audio narration—referee verbal calls/score announcements, scoring-box buzzers, and filmer narration, "
+            f"(5) en-garde start-line resets—in foil, off-target and simultaneous halts restart in place on the strip, whereas "
             f"fencers walking back and lining up at the two en-garde start lines is a STRONG signal a point was awarded "
             f"(aside from the opening en-garde of a period), and "
-            f"(5) the provided final/period scores and score progression. "
+            f"(6) the provided final/period scores and score progression. "
+            f"FILMER AUDIO CUES (GROUND TRUTH): The parent/filmer frequently narrates live calls and scores on the audio track. "
+            f"Treat clear filmer audio cues as authoritative ground truth (second only to a clearly visible settled scoreboard): "
+            f"(a) Period & clip starts—e.g. 'Period 2, 4 to 2' or 'Period 3, 8-6': use this to anchor the exact bout period "
+            f"(1, 2, 3, or 4 for Priority) and running score even when a period is split across multiple clips; "
+            f"(b) Point attribution—e.g. 'Point {fencer_name.split()[0]}, 3-2', 'Point opponent, 3-3', or side-based calls "
+            f"like 'Point on the left' / 'Point on the right' (or 'Point left' / 'Point right'): map left/right calls to "
+            f"whichever fencer is currently on the Left or Right side of the foreground strip (note that the filmer ALWAYS "
+            f"says {fencer_name}'s score FIRST whenever announcing a score, regardless of Left/Right strip side), and use "
+            f"these calls to confirm touch_for vs. touch_against, the exact score_before/score_after, and which fencer is "
+            f"{fencer_name}; "
+            f"(c) Annulled / no-touch calls—e.g. 'No touch, yellow card', 'No touch, off target', 'No touch, simultaneous', "
+            f"or 'No touch': NEVER log that exchange as a scoring touch even if a colored light appeared on the scoring machine; "
+            f"(d) Non-blade points—e.g. 'Off the back line' (rear-line penalty) or 'Red card' (penalty touch): DO log the valid "
+            f"point awarded even with no blade contact or scoring-box light, noting the reason in action_summary. "
             f"REAR-LINE PENALTY (OFF THE END OF THE STRIP — NO BLADE TOUCH): In foil, if a retreating fencer crosses "
             f"their own rear limit (back end line) with both feet, the referee halts and awards a valid point to the "
             f"pressing fencer EVEN WITH NO SCORING-BOX LIGHT AND NO BLADE CONTACT. Recognize and log these points "
@@ -420,11 +429,57 @@ class GeminiFencingService:
             f"from that overtime period with period: 4, and explicitly evaluate what worked or broke down under sudden-death priority pressure "
             f"(tempo control, distance management, nerves, protecting vs. forcing initiative) in bout_summary, what_worked, tactical_mistakes, "
             f"execution_errors, and for_next_time. "
-            f"MINIMIZE VERIFICATION FLAGS: Actively use all five contextual clues above to resolve who scored each touch so "
+            f"MINIMIZE VERIFICATION FLAGS: Actively use all six contextual clues above to resolve who scored each touch so "
             f"needs_verification: true is kept to a minimum. Only set needs_verification: true as a last resort when multiple "
             f"clues are obscured/missing or directly contradict each other and you still cannot determine the scorer or action. "
             f"{FOIL_TERMINOLOGY_RULE}"
         )
+
+    @staticmethod
+    def format_rematch_context(
+        existing_dossier: Optional[dict[str, Any]],
+        opponent_name: str = "Opponent",
+    ) -> str:
+        if not existing_dossier:
+            return ""
+
+        def _clean_items(raw: Any, limit: int) -> list[str]:
+            if not isinstance(raw, list):
+                return []
+            cleaned: list[str] = []
+            for item in raw:
+                if isinstance(item, dict):
+                    title = str(item.get("cue_title") or "").strip()
+                    detail = str(item.get("execution_detail") or "").strip()
+                    text = f"{title}: {detail}" if (title and detail) else (title or detail)
+                else:
+                    text = str(item).strip()
+                if text:
+                    cleaned.append(text)
+                if len(cleaned) >= limit:
+                    break
+            return cleaned
+
+        style_profile = str(existing_dossier.get("opponent_style_profile") or "").strip()
+        game_plan = _clean_items(existing_dossier.get("rematch_game_plan"), 3)
+        traps = _clean_items(existing_dossier.get("traps_to_avoid"), 3)
+
+        if not (style_profile or game_plan or traps):
+            return ""
+
+        lines = [f"\nREMATCH CONTEXT (PRIOR SCOUTING REPORT vs. {opponent_name}):"]
+        if style_profile:
+            lines.append(f"- Known Style: {style_profile}")
+        if game_plan:
+            lines.append(f"- Prior Rematch Game Plan: {' | '.join(game_plan)}")
+        if traps:
+            lines.append(f"- Known Traps to Avoid: {' | '.join(traps)}")
+        lines.append(
+            "Evaluate this bout against the prior scouting report: note in bout_summary, what_worked, "
+            "tactical_mistakes, opponent_adjustments, and for_next_time whether our fencer executed the "
+            "rematch game plan, whether old traps recurred, and how the opponent adapted."
+        )
+        return "\n".join(lines)
 
     def analyze_bout_videos(
         self,
@@ -432,6 +487,7 @@ class GeminiFencingService:
         clip_paths: list[Path],
         metadata: dict[str, Any],
         fencer_profile: Optional[dict[str, Any]] = None,
+        existing_dossier: Optional[dict[str, Any]] = None,
         on_status: Optional[Callable[[str], None]] = None,
     ) -> BoutAnalysisOutput:
         if not clip_paths:
@@ -517,6 +573,10 @@ class GeminiFencingService:
                     f"{fencer_profile.get('age_categories') or weapon_label}): "
                     f"{fencer_profile['focus_areas']}"
                 )
+            rematch_context = self.format_rematch_context(
+                existing_dossier,
+                opponent_name=str(metadata.get("opponent_name") or "Opponent"),
+            )
 
             input_parts.append(
                 {
@@ -532,7 +592,8 @@ class GeminiFencingService:
                         f"Provided Touch-by-Touch Score Progression ({metadata.get('fencer_name')}'s score first): "
                         f"{(metadata.get('score_progression') or '').strip() or 'Not provided'}\n"
                         f"User Bout Notes: {(metadata.get('bout_notes') or '').strip() or 'None'}"
-                        f"{focus_context}\n\n"
+                        f"{focus_context}"
+                        f"{rematch_context}\n\n"
                         "Instructions: Analyze both the video and audio track of all uploaded clips sequentially "
                         "(including referee calls, scoring-box buzzers, and audible strip-side coach affirmations or cues). "
                         "IMPORTANT ON CLIPS VS. PERIODS: Uploaded clips (Clip 1..Clip N) do NOT always map 1-to-1 to bout periods—"

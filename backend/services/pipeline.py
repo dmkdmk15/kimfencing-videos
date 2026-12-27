@@ -401,11 +401,19 @@ class TwoStagePipeline:
                     status_detail=f"Uploading {total} clip(s) to Gemini...",
                 )
                 fencer_profile = self.repo.get_fencer_by_name(metadata["fencer_name"])
+                existing_dossier: Optional[dict[str, Any]] = None
+                existing_opponent = self.repo.get_opponent_by_name(metadata.get("opponent_name", ""))
+                if existing_opponent:
+                    existing_dossier = self.repo.get_opponent_dossier_row(
+                        existing_opponent["id"],
+                        metadata["fencer_name"],
+                    )
                 analysis = await asyncio.to_thread(
                     self.gemini_service.analyze_bout_videos,
                     clip_paths=compressed_paths,
                     metadata=metadata,
                     fencer_profile=fencer_profile,
+                    existing_dossier=existing_dossier,
                     on_status=lambda msg: _update_status_detail("analyzing", msg),
                 )
                 analysis = reconcile_bout_analysis(analysis, metadata)
