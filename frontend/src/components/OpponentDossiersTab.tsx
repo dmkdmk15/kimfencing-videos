@@ -560,12 +560,12 @@ export function OpponentDossiersTab({
 
   return (
     <div className="space-y-4">
-      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 py-2.5 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
+      <section className="sticky top-14 z-20 -mx-4 sm:-mx-6 -mt-5 sm:-mt-6 px-4 sm:px-6 pt-5 sm:pt-6 pb-3 bg-[#131A2D]/95 backdrop-blur border-b border-white/10 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div
             role="radiogroup"
             aria-label="Filter by fencer"
-            className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
+            className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
           >
             {fencerFilterOptions.map((opt) => {
               const active =
@@ -577,7 +577,7 @@ export function OpponentDossiersTab({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setFencerFilter(opt.value)}
-                  className={`h-7 px-2.5 sm:px-3 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                  className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold whitespace-nowrap transition ${
                     active
                       ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                       : "text-slate-200 hover:text-white"
@@ -601,7 +601,7 @@ export function OpponentDossiersTab({
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }
               }}
-              className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition ${
+              className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                 showSearch || searchQuery
                   ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                   : "border-white/15 bg-white/10 text-slate-100 hover:bg-white/15"
@@ -614,7 +614,7 @@ export function OpponentDossiersTab({
               ) : null}
             </button>
 
-            <div className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0">
+            <div className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0">
               {(
                 [
                   { value: "", label: "All" },
@@ -628,7 +628,7 @@ export function OpponentDossiersTab({
                     key={opt.label}
                     type="button"
                     onClick={() => setHandednessFilter(opt.value)}
-                    className={`h-7 px-2 sm:px-2.5 rounded-lg text-xs font-bold transition ${
+                    className={`h-full px-2 sm:px-2.5 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
                       active
                         ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                         : "text-slate-200 hover:text-white"

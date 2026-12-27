@@ -147,12 +147,12 @@ export function HomeTab({
         <div
           role="group"
           aria-label="Filter dashboard metrics by fencer"
-          className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
+          className="h-9 inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-1 gap-0.5 shrink-0"
         >
           <button
             type="button"
             onClick={() => setSelectedFencer("all")}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
+            className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
               selectedFencer === "all"
                 ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                 : "text-slate-200 hover:text-white"
@@ -165,7 +165,7 @@ export function HomeTab({
               key={opt.value}
               type="button"
               onClick={() => setSelectedFencer(opt.value)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`h-full px-2.5 sm:px-3 inline-flex items-center justify-center rounded-lg text-xs font-bold transition ${
                 selectedFencer === opt.value
                   ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                   : "text-slate-200 hover:text-white"
