@@ -679,7 +679,7 @@ export function App() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-strip-hairline grid grid-cols-5 px-1 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-strip-hairline grid grid-cols-5 gap-1 px-1.5 py-1.5"
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -689,14 +689,17 @@ export function App() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] sm:text-[11px] font-semibold transition ${
-                isActive ? "text-slate-900 bg-slate-100" : "text-slate-500"
+              aria-current={isActive ? "page" : undefined}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] sm:text-[11px] transition ${
+                isActive
+                  ? "bg-[#131A2D] text-white font-bold shadow-sm ring-2 ring-pink-500/45"
+                  : "text-slate-500 font-semibold hover:text-slate-800"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className={`w-4 h-4 ${isActive ? "text-pink-300" : ""}`} />
               <span>{tab.shortLabel}</span>
               {tab.id === "submit" && activeJobsCount > 0 ? (
-                <span className="absolute top-1 right-2.5 font-mono text-[10px] bg-sky-700 text-white px-1.5 rounded-full">
+                <span className="absolute top-1 right-2.5 font-mono text-[10px] bg-pink-600 text-white px-1.5 rounded-full">
                   {activeJobsCount}
                 </span>
               ) : null}
