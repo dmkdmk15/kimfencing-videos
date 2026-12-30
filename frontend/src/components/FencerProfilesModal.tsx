@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -16,7 +17,6 @@ import {
 import {
   ApiError,
   createFencer,
-  deleteFencer,
   deleteFencerNote,
   ingestFencerNotes,
   listFencerNotes,
@@ -84,9 +84,9 @@ export function FencerProfilesModal({
     });
   }, [fencers]);
 
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [ingestingId, setIngestingId] = useState<number | null>(null);
   const [syncingDocId, setSyncingDocId] = useState<number | null>(null);
   const [notesByFencer, setNotesByFencer] = useState<Record<number, FencerNote[]>>({});
@@ -196,6 +196,7 @@ export function FencerProfilesModal({
     try {
       await updateFencer(fencerId, draft);
       await onRefreshFencers();
+      setEditingId((cur) => (cur === fencerId ? null : cur));
       setSavedId(fencerId);
       window.setTimeout(() => {
         setSavedId((cur) => (cur === fencerId ? null : cur));
@@ -326,19 +327,6 @@ export function FencerProfilesModal({
     }
   }
 
-  async function handleDeleteFencer(fencer: Fencer) {
-    setDeletingId(fencer.id);
-    setError(null);
-    try {
-      await deleteFencer(fencer.id);
-      await onRefreshFencers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not remove fencer.");
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
@@ -362,7 +350,7 @@ export function FencerProfilesModal({
                 Fencer Profiles &amp; Focus Areas
               </h2>
               <p className="text-[11px] text-slate-500">
-                Weapon and focus areas are injected into every Gemini bout analysis prompt
+                Included in every Gemini bout analysis prompt
               </p>
             </div>
           </div>
@@ -528,9 +516,9 @@ export function FencerProfilesModal({
               development_profile: fencer.development_profile || "",
               notes_doc_url: fencer.notes_doc_url || "",
             };
+            const isEditing = editingId === fencer.id;
             const isSaving = savingId === fencer.id;
             const isSaved = savedId === fencer.id;
-            const isDeleting = deletingId === fencer.id;
             const isIngesting = ingestingId === fencer.id;
             const isSyncingDoc = syncingDocId === fencer.id;
             const fencerNotes = notesByFencer[fencer.id] ?? [];
@@ -551,139 +539,213 @@ export function FencerProfilesModal({
                 className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">{fencer.name}</h3>
-                  <div className="flex items-center gap-1.5">
-                    {fencers.length > 1 ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 truncate">{fencer.name}</h3>
+                    {isSaved && !isEditing ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        <Check className="w-3 h-3" />
+                        Saved
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isEditing ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => {
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [fencer.id]: buildDraftFromFencer(fencer),
+                            }));
+                            setEditingId(null);
+                            setError(null);
+                          }}
+                          className="min-h-[30px] inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSaving || !isDirty}
+                          onClick={() => void handleSave(fencer.id)}
+                          className={`min-h-[30px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
+                            isDirty
+                              ? "bg-slate-900 text-white hover:bg-slate-800"
+                              : "bg-slate-200 text-slate-500 cursor-not-allowed"
+                          }`}
+                        >
+                          {isSaving ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Saving...
+                            </>
+                          ) : (
+                            "Save"
+                          )}
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        disabled={isDeleting || isSaving}
-                        onClick={() => void handleDeleteFencer(fencer)}
-                        title="Remove fencer (only allowed if no bouts logged)"
-                        aria-label={`Remove ${fencer.name}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-50"
+                        onClick={() => {
+                          setError(null);
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [fencer.id]: buildDraftFromFencer(fencer),
+                          }));
+                          setEditingId(fencer.id);
+                        }}
+                        title={`Edit ${fencer.name}'s profile`}
+                        aria-label={`Edit ${fencer.name}'s profile`}
+                        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
                       >
-                        {isDeleting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-3.5 h-3.5" />
-                        )}
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={isSaving || !isDirty}
-                      onClick={() => void handleSave(fencer.id)}
-                      className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                        isSaved
-                          ? "bg-emerald-600 text-white"
-                          : isDirty
-                          ? "bg-slate-900 text-white hover:bg-slate-800"
-                          : "bg-slate-200 text-slate-500 cursor-not-allowed"
-                      }`}
-                    >
-                      {isSaving ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Saving...
-                        </>
-                      ) : isSaved ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          Saved
-                        </>
-                      ) : (
-                        "Save"
-                      )}
-                    </button>
+                    )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-                  <div className="col-span-2 sm:col-span-4">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Age Categories
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.age_categories}
-                      onChange={(e) => updateDraft(fencer.id, { age_categories: e.target.value })}
-                      placeholder="e.g., Y14 / Cadet / Junior"
-                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                    />
-                  </div>
-                  <div className="col-span-2 sm:col-span-3">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Club
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.club}
-                      onChange={(e) => updateDraft(fencer.id, { club: e.target.value })}
-                      placeholder="Club name"
-                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                    />
-                  </div>
-                  <div className="col-span-1 sm:col-span-3">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Weapon
-                    </label>
-                    <select
-                      value={draft.weapon}
-                      onChange={(e) =>
-                        updateDraft(fencer.id, {
-                          weapon: e.target.value as "Women's Foil" | "Men's Foil",
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                    >
-                      <option value="Women's Foil">Women's Foil</option>
-                      <option value="Men's Foil">Men's Foil</option>
-                    </select>
-                  </div>
-                  <div className="col-span-1 sm:col-span-2">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Hand
-                    </label>
-                    <select
-                      value={draft.handedness}
-                      onChange={(e) =>
-                        updateDraft(fencer.id, {
-                          handedness: e.target.value as "Right" | "Left",
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                    >
-                      <option value="Right">Right</option>
-                      <option value="Left">Left</option>
-                    </select>
-                  </div>
-                </div>
+                {isEditing ? (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                      <div className="col-span-2 sm:col-span-4">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Age Categories
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.age_categories}
+                          onChange={(e) => updateDraft(fencer.id, { age_categories: e.target.value })}
+                          placeholder="e.g., Y14 / Cadet / Junior"
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-3">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Club
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.club}
+                          onChange={(e) => updateDraft(fencer.id, { club: e.target.value })}
+                          placeholder="Club name"
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                        />
+                      </div>
+                      <div className="col-span-1 sm:col-span-3">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Weapon
+                        </label>
+                        <select
+                          value={draft.weapon}
+                          onChange={(e) =>
+                            updateDraft(fencer.id, {
+                              weapon: e.target.value as "Women's Foil" | "Men's Foil",
+                            })
+                          }
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                        >
+                          <option value="Women's Foil">Women's Foil</option>
+                          <option value="Men's Foil">Men's Foil</option>
+                        </select>
+                      </div>
+                      <div className="col-span-1 sm:col-span-2">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Hand
+                        </label>
+                        <select
+                          value={draft.handedness}
+                          onChange={(e) =>
+                            updateDraft(fencer.id, {
+                              handedness: e.target.value as "Right" | "Left",
+                            })
+                          }
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                        >
+                          <option value="Right">Right</option>
+                          <option value="Left">Left</option>
+                        </select>
+                      </div>
+                    </div>
 
-                <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Current Focus Areas
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={draft.focus_areas}
-                    onChange={(e) => updateDraft(fencer.id, { focus_areas: e.target.value })}
-                    placeholder="What technical/tactical habits should Gemini prioritize watching for?"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Current Focus Areas
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={draft.focus_areas}
+                        onChange={(e) => updateDraft(fencer.id, { focus_areas: e.target.value })}
+                        placeholder="What technical/tactical habits should Gemini prioritize watching for?"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    Development Profile (Long-Term Notes &amp; Practice Priorities)
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={draft.development_profile}
-                    onChange={(e) => updateDraft(fencer.id, { development_profile: e.target.value })}
-                    placeholder="Auto-synthesized from uploaded lesson/tournament notes and Google Docs (also injected into Gemini bout analysis)..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Development Profile (Long-Term Notes &amp; Practice Priorities)
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={draft.development_profile}
+                        onChange={(e) =>
+                          updateDraft(fencer.id, { development_profile: e.target.value })
+                        }
+                        placeholder="Auto-synthesized from uploaded lesson/tournament notes and Google Docs..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                      <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 font-medium text-slate-700">
+                        {fencerWeapon}
+                      </span>
+                      <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 font-medium text-slate-700">
+                        {fencer.handedness}-handed
+                      </span>
+                      {fencer.club ? (
+                        <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5">
+                          {fencer.club}
+                        </span>
+                      ) : null}
+                      {fencer.age_categories ? (
+                        <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5">
+                          {fencer.age_categories}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Current Focus Areas
+                      </p>
+                      <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+                        {fencer.focus_areas?.trim() || (
+                          <span className="italic text-slate-400">
+                            No focus areas added yet. Click edit or upload notes to populate.
+                          </span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Development Profile
+                      </p>
+                      <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+                        {fencer.development_profile?.trim() || (
+                          <span className="italic text-slate-400">
+                            No long-term notes synthesized yet. Upload lesson/tournament photos or sync Google Doc below.
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </>
+                )}
 
                 {/* Notes Upload & Google Doc Sync */}
                 <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
@@ -728,13 +790,27 @@ export function FencerProfilesModal({
 
                   {/* Google Doc Link + Sync Row */}
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="url"
-                      value={draft.notes_doc_url}
-                      onChange={(e) => updateDraft(fencer.id, { notes_doc_url: e.target.value })}
-                      placeholder="Google Doc link for electronic notes"
-                      className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
-                    />
+                    {isEditing ? (
+                      <input
+                        type="url"
+                        value={draft.notes_doc_url}
+                        onChange={(e) => updateDraft(fencer.id, { notes_doc_url: e.target.value })}
+                        placeholder="Google Doc link for electronic notes"
+                        className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
+                      />
+                    ) : (
+                      <div className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 flex items-center text-[11px] text-slate-600 truncate">
+                        {draft.notes_doc_url.trim() ? (
+                          <span className="truncate">
+                            Linked Google Doc ({fencer.name.split(" ")[0]}&apos;s Notes)
+                          </span>
+                        ) : (
+                          <span className="italic text-slate-400">
+                            No Google Doc linked (click edit to add)
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {draft.notes_doc_url.trim() ? (
                       <a
                         href={draft.notes_doc_url.trim()}
