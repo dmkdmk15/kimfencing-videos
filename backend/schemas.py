@@ -361,6 +361,50 @@ class BoutMetadataInput(BaseModel):
     replace_bout_id: Optional[str] = Field(default=None, max_length=80)
 
 
+class FencerProfileNotesSynthesisOutput(BaseModel):
+    extracted_notes: str = Field(
+        description="Concise structured transcription/summary of the newly ingested lesson or tournament notes."
+    )
+    updated_development_profile: str = Field(
+        description="Concise living development profile (3-6 crisp bullets, <= 130 words) synthesizing long-term strengths, technical/tactical growth areas, and practice priorities."
+    )
+    updated_focus_areas: str = Field(
+        description="Crisp 1-3 sentence focus_areas summary (<= 70 words) of the highest-priority current habits/cues for Gemini to watch during bout video analysis."
+    )
+    change_summary: str = Field(
+        description="One concise sentence explaining what new takeaways were incorporated into the profile."
+    )
+
+
+FENCER_NOTES_SYNTHESIS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "extracted_notes": {
+            "type": "string",
+            "description": "Concise structured transcription/summary of the newly ingested lesson or tournament notes (bullet points of coach feedback, drills, and takeaways).",
+        },
+        "updated_development_profile": {
+            "type": "string",
+            "description": "Concise living development profile (3-6 crisp bullets, under 130 words) combining existing long-term profile with the new notes: strengths, recurring development needs, and practice priorities.",
+        },
+        "updated_focus_areas": {
+            "type": "string",
+            "description": "Crisp 1-3 sentence current focus_areas summary (under 70 words) of highest-priority technical/tactical cues for Gemini bout video analysis.",
+        },
+        "change_summary": {
+            "type": "string",
+            "description": "One concise sentence describing what was added or updated from these notes.",
+        },
+    },
+    "required": [
+        "extracted_notes",
+        "updated_development_profile",
+        "updated_focus_areas",
+        "change_summary",
+    ],
+}
+
+
 class FencerCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     handedness: Literal["Right", "Left"] = "Right"
@@ -368,6 +412,8 @@ class FencerCreateInput(BaseModel):
     club: str = Field(default="", max_length=120)
     age_categories: str = Field(default="", max_length=120)
     focus_areas: str = Field(default="", max_length=2000)
+    development_profile: str = Field(default="", max_length=4000)
+    notes_doc_url: str = Field(default="", max_length=500)
 
 
 class FencerPatchInput(BaseModel):
@@ -376,6 +422,8 @@ class FencerPatchInput(BaseModel):
     club: Optional[str] = Field(default=None, max_length=120)
     age_categories: Optional[str] = Field(default=None, max_length=120)
     focus_areas: Optional[str] = Field(default=None, max_length=2000)
+    development_profile: Optional[str] = Field(default=None, max_length=4000)
+    notes_doc_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class AnalysisSettingsPatchInput(BaseModel):

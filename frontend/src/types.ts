@@ -167,6 +167,7 @@ export interface AuthUser {
   name: string;
   picture: string;
   has_picker_scope: boolean;
+  has_docs_scope?: boolean;
 }
 
 export interface Fencer {
@@ -177,6 +178,18 @@ export interface Fencer {
   club: string;
   age_categories: string;
   focus_areas: string;
+  development_profile?: string;
+  notes_doc_url?: string;
+  notes_doc_synced_at?: string | null;
+}
+
+export interface FencerNote {
+  id: number;
+  fencer_id: number;
+  source_type: string;
+  source_label: string;
+  extracted_notes: string;
+  created_at: string;
 }
 
 export interface OpponentSummary {

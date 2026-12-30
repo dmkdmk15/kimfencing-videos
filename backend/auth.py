@@ -30,6 +30,7 @@ OAUTH_SCOPES = [
     "profile",
     "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
     "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/documents.readonly",
 ]
 
 SESSION_COOKIE_NAME = "kf_session"
@@ -400,6 +401,7 @@ async def auth_me(
         "name": user_session["name"],
         "picture": user_session.get("picture", ""),
         "has_picker_scope": "photospicker.mediaitems.readonly" in scopes,
+        "has_docs_scope": "documents.readonly" in scopes,
     }
 
 

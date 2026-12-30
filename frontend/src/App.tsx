@@ -14,6 +14,7 @@ import {
 import {
   ApiError,
   getAuthMe,
+  getDashboardMetrics,
   getPublicConfig,
   listBouts,
   listFencers,
@@ -27,7 +28,7 @@ import { AnalysisSettingsModal } from "./components/AnalysisSettingsModal";
 import { ForbiddenScreen, LoadingScreen, LoginScreen } from "./components/AuthScreens";
 import { BoutLibraryTab } from "./components/BoutLibraryTab";
 import { FencerProfilesModal } from "./components/FencerProfilesModal";
-import { HabitDashboardTab } from "./components/HabitDashboardTab";
+import { buildInsightsCacheKey, HabitDashboardTab } from "./components/HabitDashboardTab";
 import { HomeTab } from "./components/HomeTab";
 import { OpponentDossiersTab } from "./components/OpponentDossiersTab";
 import { SubmitQueueTab } from "./components/SubmitQueueTab";
@@ -35,6 +36,7 @@ import type {
   AnalysisJob,
   AuthUser,
   BoutSummary,
+  DashboardMetrics,
   Fencer,
   OpponentSummary,
   PublicAppConfig,
@@ -47,6 +49,7 @@ const ACTIVE_TAB_STORAGE_KEY = "kf_active_tab";
 const PENDING_DEEP_LINK_KEY = "kf_pending_deep_link";
 const BOUTS_CACHE_KEY = "kf_cache_bouts_v1";
 const SCOUTING_CACHE_KEY = "kf_cache_scouting_v1";
+const INSIGHTS_CACHE_KEY = "kf_cache_insights_v1";
 
 interface OpponentDeepLink {
   opponentId: number;
@@ -69,6 +72,29 @@ function writeCachedArray<T>(key: string, rows: T[]): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(key, JSON.stringify(rows));
+  } catch {
+    // ignore quota / storage errors
+  }
+}
+
+function readCachedRecord<T>(key: string): Record<string, T> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, T>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedRecord<T>(key: string, record: Record<string, T>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(record));
   } catch {
     // ignore quota / storage errors
   }
@@ -153,6 +179,9 @@ export function App() {
   );
   const [scoutingReportsLoaded, setScoutingReportsLoaded] = useState<boolean>(
     () => readCachedArray<OpponentSummary>(SCOUTING_CACHE_KEY).length > 0
+  );
+  const [insightsCache, setInsightsCache] = useState<Record<string, DashboardMetrics>>(() =>
+    readCachedRecord<DashboardMetrics>(INSIGHTS_CACHE_KEY)
   );
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [selectedBoutId, setSelectedBoutId] = useState<string | null>(null);
@@ -301,9 +330,46 @@ export function App() {
     return params.get("auth_error");
   }, []);
 
-  const refreshFencers = useCallback(async () => {
+  const updateInsightsCache = useCallback((key: string, data: DashboardMetrics) => {
+    setInsightsCache((prev) => {
+      const next = { ...prev, [key]: data };
+      writeCachedRecord(INSIGHTS_CACHE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const refreshInsights = useCallback(async (fencerNames?: string[]) => {
+    const names =
+      fencerNames && fencerNames.length > 0 ? fencerNames : ["Natalie Kim", "Rylie Kim"];
+    const results = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const data = await getDashboardMetrics(name, "recent", "all", undefined, "all", "all");
+          return [buildInsightsCacheKey(name, "recent", "all", "", "all", "all"), data] as const;
+        } catch {
+          return null;
+        }
+      })
+    );
+    const validEntries = results.filter(
+      (entry): entry is readonly [string, DashboardMetrics] => entry !== null
+    );
+    if (validEntries.length > 0) {
+      setInsightsCache((prev) => {
+        const next = { ...prev };
+        for (const [k, v] of validEntries) {
+          next[k] = v;
+        }
+        writeCachedRecord(INSIGHTS_CACHE_KEY, next);
+        return next;
+      });
+    }
+  }, []);
+
+  const refreshFencers = useCallback(async (): Promise<Fencer[]> => {
     const rows = await listFencers();
     setFencers(rows);
+    return rows;
   }, []);
 
   const refreshOpponents = useCallback(async () => {
@@ -331,14 +397,21 @@ export function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([
+    const [fencerRows] = await Promise.all([
       refreshFencers(),
       refreshOpponents(),
       refreshJobs(),
       refreshBouts(),
       refreshScoutingReports(),
+      refreshInsights(),
     ]);
-  }, [refreshFencers, refreshOpponents, refreshJobs, refreshBouts, refreshScoutingReports]);
+    const extraNames = fencerRows
+      .map((f) => f.name)
+      .filter((n) => n !== "Natalie Kim" && n !== "Rylie Kim");
+    if (extraNames.length > 0) {
+      void refreshInsights(extraNames);
+    }
+  }, [refreshFencers, refreshOpponents, refreshJobs, refreshBouts, refreshScoutingReports, refreshInsights]);
 
   useEffect(() => {
     if (window.location.pathname === "/forbidden") {
@@ -395,17 +468,23 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [authState, activeJobsCount, refreshJobs]);
 
-  // Refresh bouts, opponents, and scouting reports when a background job completes
+  // Refresh bouts, opponents, scouting reports, and insights when a background job completes
   useEffect(() => {
     if (authState !== "authed" || completedJobsCount === 0) return;
-    void Promise.all([refreshOpponents(), refreshBouts(), refreshScoutingReports()]);
-  }, [authState, completedJobsCount, refreshOpponents, refreshBouts, refreshScoutingReports]);
+    void Promise.all([
+      refreshOpponents(),
+      refreshBouts(),
+      refreshScoutingReports(),
+      refreshInsights(fencers.length > 0 ? fencers.map((f) => f.name) : undefined),
+    ]);
+  }, [authState, completedJobsCount, fencers, refreshOpponents, refreshBouts, refreshScoutingReports, refreshInsights]);
 
   async function handleLogout() {
     await logout();
     try {
       window.localStorage.removeItem(BOUTS_CACHE_KEY);
       window.localStorage.removeItem(SCOUTING_CACHE_KEY);
+      window.localStorage.removeItem(INSIGHTS_CACHE_KEY);
     } catch {
       // ignore storage errors
     }
@@ -413,6 +492,7 @@ export function App() {
     setBoutsLoaded(false);
     setScoutingReports([]);
     setScoutingReportsLoaded(false);
+    setInsightsCache({});
     setUser(null);
     setForbiddenEmail(null);
     if (window.location.pathname === "/forbidden") {
@@ -594,7 +674,10 @@ export function App() {
           fencers={fencers}
           defaultClub={appConfig.default_club}
           defaultWeapon={appConfig.default_weapon}
-          onRefreshFencers={refreshFencers}
+          hasDocsScope={Boolean(user.has_docs_scope)}
+          onRefreshFencers={async () => {
+            await refreshFencers();
+          }}
           onClose={() => setActiveSettingsModal(null)}
         />
       ) : null}
@@ -648,12 +731,23 @@ export function App() {
             onSelectBout={setSelectedBoutId}
             onOpenOpponent={handleOpenOpponent}
             onDataChanged={async () => {
-              await Promise.all([refreshOpponents(), refreshBouts(), refreshScoutingReports()]);
+              await Promise.all([
+                refreshOpponents(),
+                refreshBouts(),
+                refreshScoutingReports(),
+                refreshInsights(fencers.length > 0 ? fencers.map((f) => f.name) : undefined),
+              ]);
             }}
           />
         ) : null}
 
-        {activeTab === "dashboard" ? <HabitDashboardTab fencers={fencers} /> : null}
+        {activeTab === "dashboard" ? (
+          <HabitDashboardTab
+            fencers={fencers}
+            insightsCache={insightsCache}
+            onUpdateInsightsCache={updateInsightsCache}
+          />
+        ) : null}
 
         {activeTab === "dossiers" ? (
           <OpponentDossiersTab

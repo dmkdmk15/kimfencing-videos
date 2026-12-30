@@ -1084,6 +1084,105 @@ class FencingAppEndToEndTests(unittest.TestCase):
             self.assertEqual(found["id"], created["id"])
             self.assertEqual(found["handedness"], "Left")
 
+    def test_fencer_notes_storage_and_google_docs_parsing(self):
+        import io
+        import zipfile
+        from backend.services.google_docs_service import (
+            compute_notes_hash,
+            extract_google_doc_id,
+            extract_plain_text_from_doc_json,
+            extract_text_from_docx_bytes,
+        )
+
+        # Google Doc URL parsing
+        self.assertEqual(
+            extract_google_doc_id(
+                "https://docs.google.com/document/d/1-i4glXWd-f4TMTUaPRQ7pnKPHSMWIDJQeTF1ndlPJx8/edit?tab=t.0"
+            ),
+            "1-i4glXWd-f4TMTUaPRQ7pnKPHSMWIDJQeTF1ndlPJx8",
+        )
+        self.assertEqual(
+            extract_google_doc_id("139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA"),
+            "139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA",
+        )
+        self.assertIsNone(extract_google_doc_id("not-a-doc"))
+
+        # Multi-tab Google Docs JSON extraction
+        doc_json = {
+            "title": "Rylie's Fencing Notes",
+            "tabs": [
+                {
+                    "tabProperties": {"title": "Tab 1"},
+                    "documentTab": {
+                        "body": {
+                            "content": [
+                                {
+                                    "paragraph": {
+                                        "elements": [
+                                            {"textRun": {"content": "Keep parry 4 compact at chest height.\n"}}
+                                        ]
+                                    }
+                                },
+                                {
+                                    "paragraph": {
+                                        "elements": [
+                                            {"textRun": {"content": "Accelerate lunge from full distance.\n"}}
+                                        ]
+                                    }
+                                },
+                            ]
+                        }
+                    },
+                }
+            ],
+        }
+        plain = extract_plain_text_from_doc_json(doc_json)
+        self.assertIn("Keep parry 4 compact at chest height.", plain)
+        self.assertIn("Accelerate lunge from full distance.", plain)
+        self.assertEqual(compute_notes_hash(plain), compute_notes_hash(plain + "   \n"))
+
+        # DOCX stdlib extraction
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>Lesson takeaway: stay low on retreat</w:t></w:r></w:p></w:body>"
+                "</w:document>",
+            )
+        self.assertEqual(extract_text_from_docx_bytes(buf.getvalue()), "Lesson takeaway: stay low on retreat")
+
+        # SQLite default Google Docs seeding + fencer_notes CRUD
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = SQLiteFencingRepository(Path(tmp) / "fencer_notes.db")
+            repo.init_db()
+            natalie = repo.get_fencer_by_name("Natalie Kim")
+            rylie = repo.get_fencer_by_name("Rylie Kim")
+            assert natalie is not None and rylie is not None
+            self.assertIn("1-i4glXWd-f4TMTUaPRQ7pnKPHSMWIDJQeTF1ndlPJx8", natalie["notes_doc_url"])
+            self.assertIn("139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA", rylie["notes_doc_url"])
+
+            note = repo.add_fencer_note(
+                rylie["id"],
+                source_type="photo",
+                source_label="lesson_notebook.jpg",
+                extracted_notes="- Keep elbow tucked on parry 6\n- Finish cleanly from lunge distance",
+            )
+            notes = repo.list_fencer_notes(rylie["id"])
+            self.assertEqual(len(notes), 1)
+            self.assertEqual(notes[0]["id"], note["id"])
+
+            updated = repo.update_fencer(
+                rylie["id"],
+                {"development_profile": "- Strength: explosive off-the-line\n- Priority: compact chest parries"},
+            )
+            assert updated is not None
+            self.assertIn("compact chest parries", updated["development_profile"])
+
+            self.assertTrue(repo.delete_fencer_note(rylie["id"], note["id"]))
+            self.assertEqual(len(repo.list_fencer_notes(rylie["id"])), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

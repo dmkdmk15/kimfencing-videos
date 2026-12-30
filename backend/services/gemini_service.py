@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -11,8 +12,10 @@ from typing import Any, Callable, Optional, TypeVar
 from backend.config import Settings
 from backend.schemas import (
     BOUT_ANALYSIS_JSON_SCHEMA,
+    FENCER_NOTES_SYNTHESIS_JSON_SCHEMA,
     OPPONENT_DOSSIER_JSON_SCHEMA,
     BoutAnalysisOutput,
+    FencerProfileNotesSynthesisOutput,
     OpponentDossierOutput,
 )
 
@@ -567,12 +570,20 @@ class GeminiFencingService:
 
             weapon_label = (fencer_profile.get("weapon") if fencer_profile else None) or "Foil"
             focus_context = ""
-            if fencer_profile and fencer_profile.get("focus_areas"):
-                focus_context = (
-                    f"\nPrimary fencer context ({fencer_profile['name']}, "
-                    f"{fencer_profile.get('age_categories') or weapon_label}): "
-                    f"{fencer_profile['focus_areas']}"
-                )
+            if fencer_profile:
+                focus_parts: list[str] = []
+                if (fencer_profile.get("focus_areas") or "").strip():
+                    focus_parts.append(f"Current Focus Areas: {fencer_profile['focus_areas'].strip()}")
+                if (fencer_profile.get("development_profile") or "").strip():
+                    focus_parts.append(
+                        f"Long-Term Development Profile & Coach/Lesson Notes:\n{fencer_profile['development_profile'].strip()}"
+                    )
+                if focus_parts:
+                    focus_context = (
+                        f"\nPrimary fencer context ({fencer_profile['name']}, "
+                        f"{fencer_profile.get('age_categories') or weapon_label}):\n"
+                        + "\n".join(focus_parts)
+                    )
             rematch_context = self.format_rematch_context(
                 existing_dossier,
                 opponent_name=str(metadata.get("opponent_name") or "Opponent"),
@@ -910,3 +921,113 @@ class GeminiFencingService:
         if not output_text:
             raise RuntimeError("Gemini returned an empty response for bout report update.")
         return json.loads(output_text)
+
+    def synthesize_fencer_notes(
+        self,
+        *,
+        fencer: dict[str, Any],
+        source_label: str,
+        text_notes: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
+        recent_notes: Optional[list[dict[str, Any]]] = None,
+    ) -> FencerProfileNotesSynthesisOutput:
+        """Read uploaded photos/docs or Google Doc text and synthesize an updated development profile + focus areas."""
+        client = self._get_client()
+        fencer_name = fencer.get("name", "Fencer")
+        weapon = fencer.get("weapon") or "Women's Foil"
+        age_categories = fencer.get("age_categories") or weapon
+        existing_focus = (fencer.get("focus_areas") or "").strip()
+        existing_profile = (fencer.get("development_profile") or "").strip()
+
+        system_prompt = (
+            f"You are an expert USA Fencing foil coach helping track long-term development for {fencer_name} "
+            f"({age_categories}, {weapon}). You will receive newly uploaded handwritten notebook photos, phone "
+            f"note screenshots, documents, and/or Google Doc text taken after lessons and tournaments, along with "
+            f"{fencer_name}'s existing development profile and current focus areas.\n"
+            "Your job:\n"
+            "1. Carefully transcribe and distill the new notes (including reading handwritten pages accurately, "
+            "preserving specific coach cues, bladework/footwork drills, tactical realizations, and tournament lessons) "
+            "into crisp bullet points in extracted_notes.\n"
+            "2. Merge the new takeaways with the existing development_profile into updated_development_profile: "
+            "a concise, phone-readable 3-6 bullet living profile (under 130 words) covering ongoing strengths, "
+            "key technical/tactical growth areas, and concrete practice priorities. Consolidate duplicates and drop "
+            "outdated fluff while preserving enduring coach themes.\n"
+            "3. Produce updated_focus_areas: a tight 1-3 sentence summary (under 70 words) of the highest-priority "
+            "active habits/cues for Gemini to watch when analyzing future bout videos.\n"
+            "4. Write a 1-sentence change_summary explaining what was incorporated.\n"
+            f"{FOIL_TERMINOLOGY_RULE}"
+        )
+
+        input_parts: list[dict[str, Any]] = []
+        for idx, att in enumerate(attachments or [], start=1):
+            filename = str(att.get("filename") or f"attachment-{idx}")
+            mime_type = str(att.get("mime_type") or "application/octet-stream").lower()
+            raw_bytes: bytes = att["bytes"]
+            b64_data = base64.b64encode(raw_bytes).decode("ascii")
+            input_parts.append({"type": "text", "text": f"Attachment {idx} ({filename}):"})
+            if mime_type.startswith("image/"):
+                input_parts.append(
+                    {
+                        "type": "image",
+                        "mime_type": mime_type,
+                        "data": b64_data,
+                    }
+                )
+            elif mime_type == "application/pdf":
+                input_parts.append(
+                    {
+                        "type": "document",
+                        "mime_type": "application/pdf",
+                        "data": b64_data,
+                    }
+                )
+
+        recent_snippet = ""
+        if recent_notes:
+            lines = [
+                f"- [{n.get('created_at', '')[:10]} | {n.get('source_label', '')}] {n.get('extracted_notes', '')}"
+                for n in recent_notes[:5]
+                if (n.get("extracted_notes") or "").strip()
+            ]
+            if lines:
+                recent_snippet = "\n\nRecent Previously Ingested Notes:\n" + "\n".join(lines)
+
+        text_block = (
+            f"Fencer: {fencer_name} ({age_categories}, {weapon})\n"
+            f"Source: {source_label}\n\n"
+            f"Existing Current Focus Areas:\n{existing_focus or '(none yet)'}\n\n"
+            f"Existing Development Profile:\n{existing_profile or '(none yet)'}"
+            f"{recent_snippet}\n\n"
+            f"New Text / Document Notes:\n{(text_notes or '').strip() or '(see attached images/PDFs above)'}\n\n"
+            "Synthesize extracted_notes, updated_development_profile, updated_focus_areas, and change_summary."
+        )
+        input_parts.append({"type": "text", "text": text_block})
+
+        def _run_and_parse_notes() -> FencerProfileNotesSynthesisOutput:
+            interaction = client.interactions.create(
+                model=self.settings.gemini_model,
+                system_instruction=system_prompt,
+                input=input_parts,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": FENCER_NOTES_SYNTHESIS_JSON_SCHEMA,
+                },
+                generation_config={"max_output_tokens": 8192},
+            )
+            _log_interaction_usage(
+                "fencer_notes_synthesis",
+                interaction,
+                on_usage=self._on_usage,
+                model=self.settings.gemini_model,
+                fencer=fencer_name,
+            )
+            output_text = getattr(interaction, "output_text", None)
+            if not output_text:
+                raise RuntimeError("Gemini returned an empty response while reading fencer notes.")
+            return FencerProfileNotesSynthesisOutput.model_validate_json(output_text)
+
+        return _call_with_transient_retry(
+            _run_and_parse_notes,
+            label=f"fencer notes synthesis ({fencer_name})",
+        )

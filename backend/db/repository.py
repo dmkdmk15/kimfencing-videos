@@ -136,6 +136,7 @@ class FencingRepositoryProtocol(Protocol):
     ) -> None: ...
     def delete_user_session(self, session_id: str) -> None: ...
     def list_fencers(self) -> list[dict[str, Any]]: ...
+    def get_fencer_by_id(self, fencer_id: int) -> Optional[dict[str, Any]]: ...
     def get_fencer_by_name(self, name: str) -> Optional[dict[str, Any]]: ...
     def create_fencer(
         self,
@@ -146,8 +147,20 @@ class FencingRepositoryProtocol(Protocol):
         club: str,
         age_categories: str,
         focus_areas: str,
+        development_profile: str = "",
+        notes_doc_url: str = "",
     ) -> dict[str, Any]: ...
     def delete_fencer(self, fencer_id: int) -> tuple[bool, str]: ...
+    def list_fencer_notes(self, fencer_id: int, limit: int = 20) -> list[dict[str, Any]]: ...
+    def add_fencer_note(
+        self,
+        fencer_id: int,
+        *,
+        source_type: str,
+        source_label: str,
+        extracted_notes: str,
+    ) -> dict[str, Any]: ...
+    def delete_fencer_note(self, fencer_id: int, note_id: int) -> bool: ...
     def get_opponent_by_name(self, name: str) -> Optional[dict[str, Any]]: ...
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
     def list_opponents(self, query: str = "") -> list[dict[str, Any]]: ...
@@ -311,6 +324,19 @@ class SQLiteFencingRepository:
                     club TEXT NOT NULL DEFAULT 'Maximum Fencing Club',
                     age_categories TEXT NOT NULL DEFAULT '',
                     focus_areas TEXT NOT NULL DEFAULT '',
+                    development_profile TEXT NOT NULL DEFAULT '',
+                    notes_doc_url TEXT NOT NULL DEFAULT '',
+                    notes_doc_synced_at TEXT,
+                    notes_doc_last_hash TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS fencer_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fencer_id INTEGER NOT NULL REFERENCES fencers(id) ON DELETE CASCADE,
+                    source_type TEXT NOT NULL,
+                    source_label TEXT NOT NULL DEFAULT '',
+                    extracted_notes TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -563,6 +589,22 @@ class SQLiteFencingRepository:
                 conn.execute(
                     "ALTER TABLE fencers ADD COLUMN weapon TEXT NOT NULL DEFAULT 'Women''s Foil'"
                 )
+            if "development_profile" not in fencer_cols:
+                conn.execute(
+                    "ALTER TABLE fencers ADD COLUMN development_profile TEXT NOT NULL DEFAULT ''"
+                )
+            if "notes_doc_url" not in fencer_cols:
+                conn.execute(
+                    "ALTER TABLE fencers ADD COLUMN notes_doc_url TEXT NOT NULL DEFAULT ''"
+                )
+            if "notes_doc_synced_at" not in fencer_cols:
+                conn.execute(
+                    "ALTER TABLE fencers ADD COLUMN notes_doc_synced_at TEXT"
+                )
+            if "notes_doc_last_hash" not in fencer_cols:
+                conn.execute(
+                    "ALTER TABLE fencers ADD COLUMN notes_doc_last_hash TEXT NOT NULL DEFAULT ''"
+                )
 
             bout_cols = {
                 row["name"]
@@ -610,6 +652,20 @@ class SQLiteFencingRepository:
                             """,
                             (name, default_weapon, default_club, default_weapon, now),
                         )
+
+            default_notes_docs = {
+                "natalie kim": "https://docs.google.com/document/d/1-i4glXWd-f4TMTUaPRQ7pnKPHSMWIDJQeTF1ndlPJx8/edit",
+                "rylie kim": "https://docs.google.com/document/d/139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA/edit",
+            }
+            for fencer_lower, doc_url in default_notes_docs.items():
+                conn.execute(
+                    """
+                    UPDATE fencers
+                    SET notes_doc_url = ?
+                    WHERE LOWER(name) = ? AND COALESCE(TRIM(notes_doc_url), '') = ''
+                    """,
+                    (doc_url, fencer_lower),
+                )
 
     def seed_extra_fencers(
         self,
@@ -716,6 +772,11 @@ class SQLiteFencingRepository:
             rows = conn.execute("SELECT * FROM fencers ORDER BY id ASC").fetchall()
             return [dict(r) for r in rows]
 
+    def get_fencer_by_id(self, fencer_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM fencers WHERE id = ?", (fencer_id,)).fetchone()
+            return dict(row) if row else None
+
     def get_fencer_by_name(self, name: str) -> Optional[dict[str, Any]]:
         cleaned = name.strip()
         if not cleaned:
@@ -745,6 +806,8 @@ class SQLiteFencingRepository:
         club: str,
         age_categories: str,
         focus_areas: str,
+        development_profile: str = "",
+        notes_doc_url: str = "",
     ) -> dict[str, Any]:
         now = utcnow_iso()
         cleaned = name.strip()
@@ -758,16 +821,39 @@ class SQLiteFencingRepository:
                 return dict(existing)
             cursor = conn.execute(
                 """
-                INSERT INTO fencers (name, handedness, weapon, club, age_categories, focus_areas, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO fencers (
+                    name, handedness, weapon, club, age_categories, focus_areas,
+                    development_profile, notes_doc_url, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (cleaned, handedness, clean_weapon, club.strip(), age_categories.strip(), focus_areas.strip(), now),
+                (
+                    cleaned,
+                    handedness,
+                    clean_weapon,
+                    club.strip(),
+                    age_categories.strip(),
+                    focus_areas.strip(),
+                    development_profile.strip(),
+                    notes_doc_url.strip(),
+                    now,
+                ),
             )
             row = conn.execute("SELECT * FROM fencers WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)
 
     def update_fencer(self, fencer_id: int, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
-        allowed = {"handedness", "weapon", "club", "age_categories", "focus_areas"}
+        allowed = {
+            "handedness",
+            "weapon",
+            "club",
+            "age_categories",
+            "focus_areas",
+            "development_profile",
+            "notes_doc_url",
+            "notes_doc_synced_at",
+            "notes_doc_last_hash",
+        }
         set_clauses: list[str] = []
         params: list[Any] = []
         for field_name, val in updates.items():
@@ -810,6 +896,47 @@ class SQLiteFencingRepository:
                 )
             conn.execute("DELETE FROM fencers WHERE id = ?", (fencer_id,))
             return True, ""
+
+    def list_fencer_notes(self, fencer_id: int, limit: int = 20) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM fencer_notes
+                WHERE fencer_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (fencer_id, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def add_fencer_note(
+        self,
+        fencer_id: int,
+        *,
+        source_type: str,
+        source_label: str,
+        extracted_notes: str,
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO fencer_notes (fencer_id, source_type, source_label, extracted_notes, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (fencer_id, source_type.strip(), source_label.strip(), extracted_notes.strip(), now),
+            )
+            row = conn.execute("SELECT * FROM fencer_notes WHERE id = ?", (cursor.lastrowid,)).fetchone()
+            return dict(row)
+
+    def delete_fencer_note(self, fencer_id: int, note_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM fencer_notes WHERE id = ? AND fencer_id = ?",
+                (note_id, fencer_id),
+            )
+            return cursor.rowcount > 0
 
     # --- Opponents ---
 

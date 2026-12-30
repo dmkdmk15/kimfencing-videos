@@ -20,7 +20,7 @@ from backend.auth import (
     router as auth_router,
 )
 from backend.config import Settings
-from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingRepository
+from backend.db.repository import FencingRepositoryProtocol, SQLiteFencingRepository, utcnow_iso
 from backend.schemas import (
     AnalysisSettingsPatchInput,
     BoutMetadataInput,
@@ -36,6 +36,12 @@ from backend.services.email_service import (
     send_gmail_html,
 )
 from backend.services.gemini_service import GeminiFencingService
+from backend.services.google_docs_service import (
+    GoogleDocsError,
+    compute_notes_hash,
+    extract_text_from_docx_bytes,
+    fetch_google_doc_text,
+)
 from backend.services.http_client import HttpTransportProtocol, Urllib3HttpTransport
 from backend.services.photos_picker import PhotosPickerClient, sanitize_filename
 from backend.services.pipeline import TwoStagePipeline
@@ -192,6 +198,8 @@ def create_app(
             club=payload.club.strip() or current_settings.default_club,
             age_categories=payload.age_categories.strip() or payload.weapon or current_settings.default_weapon,
             focus_areas=payload.focus_areas,
+            development_profile=payload.development_profile,
+            notes_doc_url=payload.notes_doc_url,
         )
         return {"fencer": fencer}
 
@@ -219,6 +227,260 @@ def create_app(
             status = 404 if err == "Fencer not found." else 400
             raise HTTPException(status_code=status, detail=err)
         return {"deleted": True, "fencer_id": fencer_id}
+
+    @app.get("/api/fencers/{fencer_id}/notes")
+    async def list_fencer_notes(
+        fencer_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        fencer = current_repo.get_fencer_by_id(fencer_id)
+        if not fencer:
+            raise HTTPException(status_code=404, detail="Fencer not found.")
+        return {"notes": current_repo.list_fencer_notes(fencer_id)}
+
+    @app.delete("/api/fencers/{fencer_id}/notes/{note_id}")
+    async def delete_fencer_note(
+        fencer_id: int,
+        note_id: int,
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        deleted = current_repo.delete_fencer_note(fencer_id, note_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Note not found.")
+        return {"deleted": True, "note_id": note_id}
+
+    @app.post("/api/fencers/{fencer_id}/notes/ingest")
+    async def ingest_fencer_notes(
+        fencer_id: int,
+        request: Request,
+        files: list[UploadFile] = File(default=[]),
+        notes_text: str = Form(default=""),
+        _user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+    ) -> dict[str, Any]:
+        fencer = current_repo.get_fencer_by_id(fencer_id)
+        if not fencer:
+            raise HTTPException(status_code=404, detail="Fencer not found.")
+        if not files and not notes_text.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Please attach at least one photo/document or enter notes text.",
+            )
+        if len(files) > 8:
+            raise HTTPException(status_code=400, detail="Upload up to 8 files at a time.")
+
+        max_bytes = 15 * 1024 * 1024
+        image_ext_mime = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".webp": "image/webp",
+            ".heic": "image/heic",
+            ".heif": "image/heif",
+        }
+        attachments: list[dict[str, Any]] = []
+        extracted_text_chunks: list[str] = []
+        if notes_text.strip():
+            extracted_text_chunks.append(notes_text.strip())
+        labels: list[str] = []
+        has_photo = False
+        has_doc = False
+
+        for upload in files:
+            filename = sanitize_filename(upload.filename or "notes")
+            ext = Path(filename).suffix.lower()
+            raw = await upload.read()
+            if not raw:
+                continue
+            if len(raw) > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File '{filename}' exceeds the 15 MB limit.",
+                )
+            mime = (upload.content_type or "").split(";")[0].strip().lower()
+            if mime.startswith("image/") or ext in image_ext_mime:
+                resolved_mime = mime if mime.startswith("image/") else image_ext_mime[ext]
+                attachments.append(
+                    {"filename": filename, "mime_type": resolved_mime, "bytes": raw}
+                )
+                labels.append(filename)
+                has_photo = True
+            elif mime == "application/pdf" or ext == ".pdf":
+                attachments.append(
+                    {"filename": filename, "mime_type": "application/pdf", "bytes": raw}
+                )
+                labels.append(filename)
+                has_doc = True
+            elif ext == ".docx" or mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                try:
+                    doc_text = extract_text_from_docx_bytes(raw)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                if doc_text:
+                    extracted_text_chunks.append(f"--- {filename} ---\n{doc_text}")
+                labels.append(filename)
+                has_doc = True
+            elif mime.startswith("text/") or ext in {".txt", ".md", ".markdown", ".csv"}:
+                decoded = raw.decode("utf-8", errors="replace").strip()
+                if decoded:
+                    extracted_text_chunks.append(f"--- {filename} ---\n{decoded}")
+                labels.append(filename)
+                has_doc = True
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsupported file type for '{filename}'. Upload photos (JPG, PNG, WEBP, HEIC), PDFs, DOCX, or TXT/MD files.",
+                )
+
+        if not attachments and not extracted_text_chunks:
+            raise HTTPException(status_code=400, detail="Uploaded files contained no readable content.")
+
+        source_type = "photo" if (has_photo and not has_doc) else ("document" if has_doc else "note")
+        source_label = ", ".join(labels[:3]) + (f" (+{len(labels) - 3} more)" if len(labels) > 3 else "")
+        if not source_label:
+            source_label = "Manual note"
+
+        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=5)
+        gemini_svc: GeminiFencingService = request.app.state.gemini_service
+        try:
+            synthesis = await asyncio.to_thread(
+                gemini_svc.synthesize_fencer_notes,
+                fencer=fencer,
+                source_label=source_label,
+                text_notes="\n\n".join(extracted_text_chunks),
+                attachments=attachments,
+                recent_notes=recent_notes,
+            )
+        except Exception as exc:
+            logger.exception("Failed to synthesize fencer notes for fencer %s", fencer_id)
+            raise HTTPException(status_code=502, detail=f"Could not process notes: {exc}") from exc
+
+        created_note = current_repo.add_fencer_note(
+            fencer_id,
+            source_type=source_type,
+            source_label=source_label,
+            extracted_notes=synthesis.extracted_notes,
+        )
+        updated_fencer = current_repo.update_fencer(
+            fencer_id,
+            {
+                "development_profile": synthesis.updated_development_profile,
+                "focus_areas": synthesis.updated_focus_areas,
+            },
+        )
+        return {
+            "fencer": updated_fencer,
+            "note": created_note,
+            "change_summary": synthesis.change_summary,
+        }
+
+    @app.post("/api/fencers/{fencer_id}/notes/sync-doc")
+    async def sync_fencer_google_doc(
+        fencer_id: int,
+        request: Request,
+        user: dict[str, Any] = Depends(require_family_user),
+        current_repo: FencingRepositoryProtocol = Depends(get_repo),
+        current_settings: Settings = Depends(get_settings),
+    ) -> dict[str, Any]:
+        fencer = current_repo.get_fencer_by_id(fencer_id)
+        if not fencer:
+            raise HTTPException(status_code=404, detail="Fencer not found.")
+
+        doc_url = (fencer.get("notes_doc_url") or "").strip()
+        force = False
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                if body.get("doc_url") is not None:
+                    doc_url = str(body["doc_url"]).strip()
+                    current_repo.update_fencer(fencer_id, {"notes_doc_url": doc_url})
+                force = bool(body.get("force", False))
+        except Exception:
+            pass
+
+        if not doc_url:
+            raise HTTPException(
+                status_code=400,
+                detail="No Google Doc link is configured for this fencer yet.",
+            )
+
+        access_token = await ensure_fresh_access_token(
+            repo=current_repo,
+            user_session=user,
+            settings=current_settings,
+            http_client=request.app.state.http_client,
+        )
+        try:
+            doc_title, plain_text = await fetch_google_doc_text(
+                access_token=access_token,
+                doc_url_or_id=doc_url,
+                http_client=request.app.state.http_client,
+            )
+        except GoogleDocsError as exc:
+            return JSONResponse(
+                {"detail": str(exc), "reauth_required": exc.reauth_required},
+                status_code=exc.status_code,
+            )
+
+        now = utcnow_iso()
+        if not plain_text.strip():
+            updated = current_repo.update_fencer(fencer_id, {"notes_doc_synced_at": now})
+            return {
+                "fencer": updated,
+                "synced": False,
+                "status": "empty",
+                "message": f"'{doc_title}' is currently empty — add notes there and sync again.",
+            }
+
+        doc_hash = compute_notes_hash(plain_text)
+        if not force and doc_hash == (fencer.get("notes_doc_last_hash") or ""):
+            updated = current_repo.update_fencer(fencer_id, {"notes_doc_synced_at": now})
+            return {
+                "fencer": updated,
+                "synced": False,
+                "status": "up_to_date",
+                "message": f"Already up to date with '{doc_title}'.",
+            }
+
+        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=5)
+        gemini_svc: GeminiFencingService = request.app.state.gemini_service
+        try:
+            synthesis = await asyncio.to_thread(
+                gemini_svc.synthesize_fencer_notes,
+                fencer=fencer,
+                source_label=f"Google Doc: {doc_title}",
+                text_notes=plain_text,
+                attachments=[],
+                recent_notes=recent_notes,
+            )
+        except Exception as exc:
+            logger.exception("Failed to synthesize Google Doc notes for fencer %s", fencer_id)
+            raise HTTPException(status_code=502, detail=f"Could not synthesize Google Doc notes: {exc}") from exc
+
+        created_note = current_repo.add_fencer_note(
+            fencer_id,
+            source_type="google_doc",
+            source_label=doc_title,
+            extracted_notes=synthesis.extracted_notes,
+        )
+        updated_fencer = current_repo.update_fencer(
+            fencer_id,
+            {
+                "development_profile": synthesis.updated_development_profile,
+                "focus_areas": synthesis.updated_focus_areas,
+                "notes_doc_synced_at": now,
+                "notes_doc_last_hash": doc_hash,
+            },
+        )
+        return {
+            "fencer": updated_fencer,
+            "note": created_note,
+            "synced": True,
+            "status": "updated",
+            "change_summary": synthesis.change_summary,
+        }
 
     # --- Google Photos Picker Workflow ---
 

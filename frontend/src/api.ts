@@ -7,6 +7,7 @@ import type {
   BoutSummary,
   DashboardMetrics,
   Fencer,
+  FencerNote,
   OpponentScoutingCard,
   OpponentSummary,
   PickerPollResponse,
@@ -20,12 +21,20 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   email?: string;
+  reauthRequired?: boolean;
 
-  constructor(status: number, message: string, code?: string, email?: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    email?: string,
+    reauthRequired?: boolean
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.email = email;
+    this.reauthRequired = reauthRequired;
   }
 }
 
@@ -38,6 +47,7 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
     let message = `Request failed (${res.status})`;
     let code: string | undefined;
     let email: string | undefined;
+    let reauthRequired: boolean | undefined;
     try {
       const payload = await res.json();
       if (typeof payload?.detail === "string") {
@@ -47,10 +57,13 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
         code = payload.detail.code;
         email = payload.detail.email;
       }
+      if (typeof payload?.reauth_required === "boolean") {
+        reauthRequired = payload.reauth_required;
+      }
     } catch {
       // ignore non-JSON error bodies
     }
-    throw new ApiError(res.status, message, code, email);
+    throw new ApiError(res.status, message, code, email, reauthRequired);
   }
   return (await res.json()) as T;
 }
@@ -419,6 +432,8 @@ export async function updateFencer(
     club?: string;
     age_categories?: string;
     focus_areas?: string;
+    development_profile?: string;
+    notes_doc_url?: string;
   }
 ): Promise<Fencer> {
   const data = await apiFetch<{ fencer: Fencer }>(`/api/fencers/${fencerId}`, {
@@ -427,6 +442,56 @@ export async function updateFencer(
     body: JSON.stringify(updates),
   });
   return data.fencer;
+}
+
+export async function listFencerNotes(fencerId: number): Promise<FencerNote[]> {
+  const data = await apiFetch<{ notes: FencerNote[] }>(`/api/fencers/${fencerId}/notes`);
+  return data.notes;
+}
+
+export async function deleteFencerNote(fencerId: number, noteId: number): Promise<void> {
+  await apiFetch<{ deleted: boolean }>(`/api/fencers/${fencerId}/notes/${noteId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function ingestFencerNotes(
+  fencerId: number,
+  files: File[],
+  notesText = ""
+): Promise<{ fencer: Fencer; note: FencerNote; change_summary: string }> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  if (notesText.trim()) {
+    form.append("notes_text", notesText.trim());
+  }
+  return apiFetch<{ fencer: Fencer; note: FencerNote; change_summary: string }>(
+    `/api/fencers/${fencerId}/notes/ingest`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
+}
+
+export async function syncFencerGoogleDoc(
+  fencerId: number,
+  options?: { doc_url?: string; force?: boolean }
+): Promise<{
+  fencer: Fencer;
+  note?: FencerNote;
+  synced: boolean;
+  status: "updated" | "up_to_date" | "empty";
+  message?: string;
+  change_summary?: string;
+}> {
+  return apiFetch(`/api/fencers/${fencerId}/notes/sync-doc`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(options ?? {}),
+  });
 }
 
 export async function deleteFencer(fencerId: number): Promise<void> {

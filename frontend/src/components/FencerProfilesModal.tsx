@@ -1,12 +1,35 @@
-import { useEffect, useState } from "react";
-import { Check, Loader2, Plus, Trash2, UserCog, X } from "lucide-react";
-import { createFencer, deleteFencer, updateFencer } from "../api";
-import type { Fencer } from "../types";
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  UserCog,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  createFencer,
+  deleteFencer,
+  deleteFencerNote,
+  ingestFencerNotes,
+  listFencerNotes,
+  syncFencerGoogleDoc,
+  updateFencer,
+} from "../api";
+import type { Fencer, FencerNote } from "../types";
 
 interface FencerProfilesModalProps {
   fencers: Fencer[];
   defaultClub?: string;
   defaultWeapon?: "Women's Foil" | "Men's Foil";
+  hasDocsScope?: boolean;
   onRefreshFencers: () => Promise<void>;
   onClose: () => void;
 }
@@ -17,25 +40,34 @@ interface FencerDraft {
   club: string;
   age_categories: string;
   focus_areas: string;
+  development_profile: string;
+  notes_doc_url: string;
+}
+
+function buildDraftFromFencer(f: Fencer): FencerDraft {
+  return {
+    handedness: f.handedness,
+    weapon: f.weapon === "Men's Foil" ? "Men's Foil" : "Women's Foil",
+    club: f.club || "",
+    age_categories: f.age_categories || "",
+    focus_areas: f.focus_areas || "",
+    development_profile: f.development_profile || "",
+    notes_doc_url: f.notes_doc_url || "",
+  };
 }
 
 export function FencerProfilesModal({
   fencers,
   defaultClub = "Maximum Fencing Club",
   defaultWeapon = "Women's Foil",
+  hasDocsScope = false,
   onRefreshFencers,
   onClose,
 }: FencerProfilesModalProps) {
   const [drafts, setDrafts] = useState<Record<number, FencerDraft>>(() => {
     const initial: Record<number, FencerDraft> = {};
     for (const f of fencers) {
-      initial[f.id] = {
-        handedness: f.handedness,
-        weapon: f.weapon === "Men's Foil" ? "Men's Foil" : "Women's Foil",
-        club: f.club || "",
-        age_categories: f.age_categories || "",
-        focus_areas: f.focus_areas || "",
-      };
+      initial[f.id] = buildDraftFromFencer(f);
     }
     return initial;
   });
@@ -45,13 +77,7 @@ export function FencerProfilesModal({
       const next = { ...prev };
       for (const f of fencers) {
         if (!next[f.id]) {
-          next[f.id] = {
-            handedness: f.handedness,
-            weapon: f.weapon === "Men's Foil" ? "Men's Foil" : "Women's Foil",
-            club: f.club || "",
-            age_categories: f.age_categories || "",
-            focus_areas: f.focus_areas || "",
-          };
+          next[f.id] = buildDraftFromFencer(f);
         }
       }
       return next;
@@ -61,7 +87,17 @@ export function FencerProfilesModal({
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [ingestingId, setIngestingId] = useState<number | null>(null);
+  const [syncingDocId, setSyncingDocId] = useState<number | null>(null);
+  const [notesByFencer, setNotesByFencer] = useState<Record<number, FencerNote[]>>({});
+  const [expandedNotesId, setExpandedNotesId] = useState<number | null>(null);
+  const [statusByFencer, setStatusByFencer] = useState<
+    Record<number, { tone: "success" | "info"; text: string }>
+  >({});
+  const [docsReauthNeeded, setDocsReauthNeeded] = useState<boolean>(!hasDocsScope);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const autoSyncedRef = useRef<boolean>(false);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -79,6 +115,71 @@ export function FencerProfilesModal({
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  // Load ingested note logs for all fencers when modal opens
+  useEffect(() => {
+    let active = true;
+    void Promise.all(
+      fencers.map(async (f) => {
+        try {
+          const notes = await listFencerNotes(f.id);
+          return [f.id, notes] as const;
+        } catch {
+          return [f.id, [] as FencerNote[]] as const;
+        }
+      })
+    ).then((entries) => {
+      if (!active) return;
+      const next: Record<number, FencerNote[]> = {};
+      for (const [id, notes] of entries) {
+        next[id] = notes;
+      }
+      setNotesByFencer(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fencers]);
+
+  // Quietly pull for Google Doc updates once when opening the modal if Docs scope is authorized
+  useEffect(() => {
+    if (!hasDocsScope || autoSyncedRef.current || fencers.length === 0) return;
+    autoSyncedRef.current = true;
+    const withDocs = fencers.filter((f) => (f.notes_doc_url || "").trim().length > 0);
+    if (withDocs.length === 0) return;
+
+    void Promise.all(
+      withDocs.map(async (f) => {
+        try {
+          const res = await syncFencerGoogleDoc(f.id);
+          if (res.synced && res.fencer) {
+            setDrafts((prev) => ({
+              ...prev,
+              [f.id]: buildDraftFromFencer(res.fencer),
+            }));
+            if (res.note) {
+              setNotesByFencer((prev) => ({
+                ...prev,
+                [f.id]: [res.note!, ...(prev[f.id] ?? [])],
+              }));
+            }
+            setStatusByFencer((prev) => ({
+              ...prev,
+              [f.id]: {
+                tone: "success",
+                text: res.change_summary || "Pulled latest updates from Google Doc.",
+              },
+            }));
+            await onRefreshFencers();
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.reauthRequired) {
+            setDocsReauthNeeded(true);
+          }
+        }
+      })
+    );
+  }, [hasDocsScope, fencers, onRefreshFencers]);
 
   function updateDraft(id: number, patch: Partial<FencerDraft>) {
     setDrafts((prev) => ({
@@ -103,6 +204,96 @@ export function FencerProfilesModal({
       setError(err instanceof Error ? err.message : "Could not save fencer profile.");
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function handleUploadNotes(fencerId: number, fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    setIngestingId(fencerId);
+    setError(null);
+    try {
+      const res = await ingestFencerNotes(fencerId, files);
+      setDrafts((prev) => ({
+        ...prev,
+        [fencerId]: buildDraftFromFencer(res.fencer),
+      }));
+      setNotesByFencer((prev) => ({
+        ...prev,
+        [fencerId]: [res.note, ...(prev[fencerId] ?? [])],
+      }));
+      setStatusByFencer((prev) => ({
+        ...prev,
+        [fencerId]: {
+          tone: "success",
+          text: res.change_summary || "Notes incorporated into development profile & focus areas.",
+        },
+      }));
+      await onRefreshFencers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not ingest uploaded notes.");
+    } finally {
+      setIngestingId(null);
+      const input = fileInputRefs.current[fencerId];
+      if (input) input.value = "";
+    }
+  }
+
+  async function handleSyncGoogleDoc(fencerId: number) {
+    const draft = drafts[fencerId];
+    const docUrl = (draft?.notes_doc_url || "").trim();
+    if (!docUrl) {
+      setError("Paste a Google Doc URL first before syncing.");
+      return;
+    }
+    setSyncingDocId(fencerId);
+    setError(null);
+    try {
+      const res = await syncFencerGoogleDoc(fencerId, { doc_url: docUrl });
+      setDocsReauthNeeded(false);
+      if (res.fencer) {
+        setDrafts((prev) => ({
+          ...prev,
+          [fencerId]: buildDraftFromFencer(res.fencer),
+        }));
+      }
+      if (res.note) {
+        setNotesByFencer((prev) => ({
+          ...prev,
+          [fencerId]: [res.note!, ...(prev[fencerId] ?? [])],
+        }));
+      }
+      setStatusByFencer((prev) => ({
+        ...prev,
+        [fencerId]: {
+          tone: res.synced ? "success" : "info",
+          text:
+            res.change_summary ||
+            res.message ||
+            (res.synced ? "Synced updates from Google Doc." : "Google Doc checked."),
+        },
+      }));
+      await onRefreshFencers();
+    } catch (err) {
+      if (err instanceof ApiError && err.reauthRequired) {
+        setDocsReauthNeeded(true);
+      }
+      setError(err instanceof Error ? err.message : "Could not sync Google Doc.");
+    } finally {
+      setSyncingDocId(null);
+    }
+  }
+
+  async function handleDeleteNote(fencerId: number, noteId: number) {
+    setError(null);
+    try {
+      await deleteFencerNote(fencerId, noteId);
+      setNotesByFencer((prev) => ({
+        ...prev,
+        [fencerId]: (prev[fencerId] ?? []).filter((n) => n.id !== noteId),
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete note.");
     }
   }
 
@@ -157,7 +348,7 @@ export function FencerProfilesModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -334,16 +525,25 @@ export function FencerProfilesModal({
               club: fencer.club || "",
               age_categories: fencer.age_categories || "",
               focus_areas: fencer.focus_areas || "",
+              development_profile: fencer.development_profile || "",
+              notes_doc_url: fencer.notes_doc_url || "",
             };
             const isSaving = savingId === fencer.id;
             const isSaved = savedId === fencer.id;
             const isDeleting = deletingId === fencer.id;
+            const isIngesting = ingestingId === fencer.id;
+            const isSyncingDoc = syncingDocId === fencer.id;
+            const fencerNotes = notesByFencer[fencer.id] ?? [];
+            const isNotesExpanded = expandedNotesId === fencer.id;
+            const statusBanner = statusByFencer[fencer.id];
             const isDirty =
               draft.handedness !== fencer.handedness ||
               draft.weapon !== fencerWeapon ||
               draft.club.trim() !== (fencer.club || "").trim() ||
               draft.age_categories.trim() !== (fencer.age_categories || "").trim() ||
-              draft.focus_areas.trim() !== (fencer.focus_areas || "").trim();
+              draft.focus_areas.trim() !== (fencer.focus_areas || "").trim() ||
+              draft.development_profile.trim() !== (fencer.development_profile || "").trim() ||
+              draft.notes_doc_url.trim() !== (fencer.notes_doc_url || "").trim();
 
             return (
               <div
@@ -470,6 +670,189 @@ export function FencerProfilesModal({
                     placeholder="What technical/tactical habits should Gemini prioritize watching for?"
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Development Profile (Long-Term Notes &amp; Practice Priorities)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={draft.development_profile}
+                    onChange={(e) => updateDraft(fencer.id, { development_profile: e.target.value })}
+                    placeholder="Auto-synthesized from uploaded lesson/tournament notes and Google Docs (also injected into Gemini bout analysis)..."
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+
+                {/* Notes Upload & Google Doc Sync */}
+                <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-sky-700" />
+                      <span className="text-[11px] font-bold text-slate-800">
+                        Ingest Lesson &amp; Tournament Notes
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        ref={(el) => {
+                          fileInputRefs.current[fencer.id] = el;
+                        }}
+                        type="file"
+                        multiple
+                        accept="image/*,.pdf,.docx,.txt,.md"
+                        className="hidden"
+                        onChange={(e) => void handleUploadNotes(fencer.id, e.target.files)}
+                      />
+                      <button
+                        type="button"
+                        disabled={isIngesting || isSyncingDoc}
+                        onClick={() => fileInputRefs.current[fencer.id]?.click()}
+                        className="min-h-[30px] inline-flex items-center gap-1.5 rounded-lg bg-[#131A2D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 transition disabled:opacity-60"
+                      >
+                        {isIngesting ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            Reading notes...
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3 h-3" />
+                            Upload Photos / Docs
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Google Doc Link + Sync Row */}
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="url"
+                      value={draft.notes_doc_url}
+                      onChange={(e) => updateDraft(fencer.id, { notes_doc_url: e.target.value })}
+                      placeholder="Google Doc link for electronic notes"
+                      className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                    {draft.notes_doc_url.trim() ? (
+                      <a
+                        href={draft.notes_doc_url.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open Google Doc"
+                        aria-label={`Open ${fencer.name}'s Google Doc`}
+                        className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    ) : null}
+                    {docsReauthNeeded ? (
+                      <a
+                        href="/api/auth/login"
+                        className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition"
+                      >
+                        Connect Docs
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isSyncingDoc || isIngesting || !draft.notes_doc_url.trim()}
+                        onClick={() => void handleSyncGoogleDoc(fencer.id)}
+                        className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isSyncingDoc ? "animate-spin" : ""}`} />
+                        {isSyncingDoc ? "Syncing..." : "Sync Doc"}
+                      </button>
+                    )}
+                  </div>
+
+                  {fencer.notes_doc_synced_at ? (
+                    <p className="text-[10px] text-slate-400">
+                      Last Google Doc check:{" "}
+                      {new Date(fencer.notes_doc_synced_at).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                  ) : null}
+
+                  {statusBanner ? (
+                    <div
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
+                        statusBanner.tone === "success"
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-slate-100 text-slate-700 border border-slate-200"
+                      }`}
+                    >
+                      {statusBanner.text}
+                    </div>
+                  ) : null}
+
+                  {fencerNotes.length > 0 ? (
+                    <div className="pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedNotesId((cur) => (cur === fencer.id ? null : fencer.id))
+                        }
+                        className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-600 hover:text-slate-900 py-0.5"
+                      >
+                        <span>
+                          Ingested Notes ({fencerNotes.length})
+                        </span>
+                        {isNotesExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      {isNotesExpanded ? (
+                        <div className="mt-2 space-y-2 max-h-48 overflow-y-auto pr-0.5">
+                          {fencerNotes.map((note) => (
+                            <div
+                              key={note.id}
+                              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 shrink-0">
+                                    {note.source_type === "google_doc"
+                                      ? "Google Doc"
+                                      : note.source_type === "photo"
+                                      ? "Photo"
+                                      : "Doc"}
+                                  </span>
+                                  <span className="text-[11px] font-medium text-slate-700 truncate">
+                                    {note.source_label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[10px] text-slate-400">
+                                    {note.created_at.slice(0, 10)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteNote(fencer.id, note.id)}
+                                    title="Remove note entry"
+                                    aria-label="Remove note entry"
+                                    className="p-0.5 text-slate-400 hover:text-rose-600 transition"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+                              <p className="text-[11px] leading-relaxed text-slate-600 whitespace-pre-line">
+                                {note.extracted_notes}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             );

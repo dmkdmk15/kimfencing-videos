@@ -14,6 +14,19 @@ import { StripZonePerformance } from "./StripZonePerformance";
 
 interface HabitDashboardTabProps {
   fencers: Fencer[];
+  insightsCache: Record<string, DashboardMetrics>;
+  onUpdateInsightsCache: (key: string, data: DashboardMetrics) => void;
+}
+
+export function buildInsightsCacheKey(
+  fencer: string,
+  timeframe: "recent" | "30d" | "season" | "all",
+  opponentHandedness: "all" | "Right" | "Left",
+  tournament: string,
+  boutType: "all" | "pool" | "de",
+  boutOutcome: "all" | "wins" | "losses"
+): string {
+  return `${fencer}|${timeframe}|${opponentHandedness}|${tournament}|${boutType}|${boutOutcome}`;
 }
 
 const TIMEFRAMES: { value: "recent" | "30d" | "season" | "all"; label: string; shortLabel: string }[] = [
@@ -23,7 +36,11 @@ const TIMEFRAMES: { value: "recent" | "30d" | "season" | "all"; label: string; s
   { value: "all", label: "All Time", shortLabel: "All" },
 ];
 
-export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
+export function HabitDashboardTab({
+  fencers,
+  insightsCache,
+  onUpdateInsightsCache,
+}: HabitDashboardTabProps) {
   const fencerOptions = useMemo(() => buildFencerOptions(fencers), [fencers]);
 
   const [selectedFencer, setSelectedFencer] = useState<string>(() => {
@@ -55,12 +72,28 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
   const [boutType, setBoutType] = useState<"all" | "pool" | "de">("all");
   const [boutOutcome, setBoutOutcome] = useState<"all" | "wins" | "losses">("all");
   const [showFilters, setShowFilters] = useState<boolean>(false);
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+
+  const cacheKey = buildInsightsCacheKey(
+    selectedFencer,
+    timeframe,
+    opponentHandedness,
+    selectedTournament,
+    boutType,
+    boutOutcome
+  );
+  const cachedMetrics = insightsCache[cacheKey] ?? null;
+  const [fetchedMetrics, setFetchedMetrics] = useState<DashboardMetrics | null>(cachedMetrics);
+  const [loading, setLoading] = useState<boolean>(!cachedMetrics);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const hasCached = Boolean(insightsCache[cacheKey]);
+    if (hasCached) {
+      setFetchedMetrics(insightsCache[cacheKey]);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     getDashboardMetrics(
       selectedFencer,
       timeframe,
@@ -70,7 +103,10 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
       boutOutcome
     )
       .then((data) => {
-        if (active) setMetrics(data);
+        if (active) {
+          setFetchedMetrics(data);
+          onUpdateInsightsCache(cacheKey, data);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -78,7 +114,9 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
     return () => {
       active = false;
     };
-  }, [selectedFencer, timeframe, opponentHandedness, selectedTournament, boutType, boutOutcome]);
+  }, [cacheKey, selectedFencer, timeframe, opponentHandedness, selectedTournament, boutType, boutOutcome, onUpdateInsightsCache]);
+
+  const metrics = cachedMetrics ?? fetchedMetrics;
 
   const maxHabitError = Math.max(1, ...(metrics?.habit_errors.map((h) => h.count) ?? [1]));
   const maxPositive = Math.max(1, ...(metrics?.positive_habits.map((h) => h.count) ?? [1]));
@@ -214,20 +252,26 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5">
+            <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 overflow-x-auto">
+              <div
+                role="radiogroup"
+                aria-label="Filter by opponent handedness"
+                className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
+              >
                 {(
                   [
                     { value: "all", label: "All" },
-                    { value: "Right", label: "vs. RH" },
-                    { value: "Left", label: "vs. LH" },
+                    { value: "Right", label: "RH" },
+                    { value: "Left", label: "LH" },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
+                    role="radio"
+                    aria-checked={opponentHandedness === opt.value}
                     onClick={() => setOpponentHandedness(opt.value)}
-                    className={`h-7 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                    className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
                       opponentHandedness === opt.value
                         ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                         : "text-slate-200 hover:text-white"
@@ -241,7 +285,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               <div
                 role="radiogroup"
                 aria-label="Filter by bout type"
-                className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5"
+                className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
               >
                 {(
                   [
@@ -256,7 +300,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     role="radio"
                     aria-checked={boutType === opt.value}
                     onClick={() => setBoutType(opt.value)}
-                    className={`h-7 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                    className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
                       boutType === opt.value
                         ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                         : "text-slate-200 hover:text-white"
@@ -270,7 +314,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
               <div
                 role="radiogroup"
                 aria-label="Filter by bout outcome"
-                className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5"
+                className="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 gap-0.5 shrink-0"
               >
                 {(
                   [
@@ -285,7 +329,7 @@ export function HabitDashboardTab({ fencers }: HabitDashboardTabProps) {
                     role="radio"
                     aria-checked={boutOutcome === opt.value}
                     onClick={() => setBoutOutcome(opt.value)}
-                    className={`h-7 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                    className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap transition ${
                       boutOutcome === opt.value
                         ? "bg-white text-[#131A2D] shadow-sm ring-2 ring-pink-500/45"
                         : "text-slate-200 hover:text-white"
