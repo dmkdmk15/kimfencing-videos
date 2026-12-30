@@ -752,13 +752,13 @@ export function FencerProfilesModal({
                 {/* Notes Upload & Google Doc Sync */}
                 <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-sky-700" />
-                      <span className="text-[11px] font-bold text-slate-800">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <FileText className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                      <span className="text-[11px] font-bold text-slate-800 truncate">
                         Add Lesson &amp; Tournament Notes
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <input
                         ref={(el) => {
                           fileInputRefs.current[fencer.id] = el;
@@ -773,12 +773,12 @@ export function FencerProfilesModal({
                         type="button"
                         disabled={isIngesting || isSyncingDoc}
                         onClick={() => fileInputRefs.current[fencer.id]?.click()}
-                        className="min-h-[30px] inline-flex items-center gap-1.5 rounded-lg bg-[#131A2D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 transition disabled:opacity-60"
+                        className="h-8 inline-flex items-center gap-1.5 rounded-lg bg-[#131A2D] px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 transition disabled:opacity-60"
                       >
                         {isIngesting ? (
                           <>
                             <Loader2 className="w-3 h-3 animate-spin" />
-                            Reading notes...
+                            Reading...
                           </>
                         ) : (
                           <>
@@ -787,63 +787,48 @@ export function FencerProfilesModal({
                           </>
                         )}
                       </button>
+                      {draft.notes_doc_url.trim() ? (
+                        <a
+                          href={draft.notes_doc_url.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Open ${fencer.name}'s Google Doc`}
+                          aria-label={`Open ${fencer.name}'s Google Doc`}
+                          className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : null}
+                      {docsReauthNeeded ? (
+                        <a
+                          href="/api/auth/login"
+                          className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition"
+                        >
+                          Connect Docs
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSyncingDoc || isIngesting || !draft.notes_doc_url.trim()}
+                          onClick={() => void handleSyncGoogleDoc(fencer.id)}
+                          className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isSyncingDoc ? "animate-spin" : ""}`} />
+                          {isSyncingDoc ? "Syncing..." : "Sync Doc"}
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* Google Doc Link + Sync Row */}
-                  <div className="flex items-center gap-1.5">
-                    {isEditing ? (
-                      <input
-                        type="url"
-                        value={draft.notes_doc_url}
-                        onChange={(e) => updateDraft(fencer.id, { notes_doc_url: e.target.value })}
-                        placeholder="Google Doc link for electronic notes"
-                        className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
-                      />
-                    ) : (
-                      <div className="flex-1 min-w-0 h-8 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 flex items-center text-[11px] text-slate-600 truncate">
-                        {draft.notes_doc_url.trim() ? (
-                          <span className="truncate">
-                            Linked Google Doc ({fencer.name.split(" ")[0]}&apos;s Notes)
-                          </span>
-                        ) : (
-                          <span className="italic text-slate-400">
-                            No Google Doc linked (click edit to add)
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {draft.notes_doc_url.trim() ? (
-                      <a
-                        href={draft.notes_doc_url.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open Google Doc"
-                        aria-label={`Open ${fencer.name}'s Google Doc`}
-                        className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    ) : null}
-                    {docsReauthNeeded ? (
-                      <a
-                        href="/api/auth/login"
-                        className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition"
-                      >
-                        Connect Docs
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isSyncingDoc || isIngesting || !draft.notes_doc_url.trim()}
-                        onClick={() => void handleSyncGoogleDoc(fencer.id)}
-                        className="h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${isSyncingDoc ? "animate-spin" : ""}`} />
-                        {isSyncingDoc ? "Syncing..." : "Sync Doc"}
-                      </button>
-                    )}
-                  </div>
+                  {isEditing ? (
+                    <input
+                      type="url"
+                      value={draft.notes_doc_url}
+                      onChange={(e) => updateDraft(fencer.id, { notes_doc_url: e.target.value })}
+                      placeholder="Google Doc link for electronic notes"
+                      className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                  ) : null}
 
                   {fencer.notes_doc_synced_at ? (
                     <p className="text-[10px] text-slate-400">
