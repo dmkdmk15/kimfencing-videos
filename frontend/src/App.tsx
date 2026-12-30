@@ -705,7 +705,9 @@ export function App() {
             fencers={fencers}
             opponents={opponents}
             jobs={jobs}
-            onRefreshFencers={refreshFencers}
+            onRefreshFencers={async () => {
+              await refreshFencers();
+            }}
             onRefreshOpponents={refreshOpponents}
             onRefreshJobs={async () => {
               await Promise.all([
