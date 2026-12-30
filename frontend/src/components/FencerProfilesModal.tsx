@@ -504,7 +504,9 @@ export function FencerProfilesModal({
             </div>
           ) : null}
 
-          {fencers.map((fencer) => {
+          {[...fencers]
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((fencer) => {
             const fencerWeapon: "Women's Foil" | "Men's Foil" =
               fencer.weapon === "Men's Foil" ? "Men's Foil" : "Women's Foil";
             const draft = drafts[fencer.id] ?? {
