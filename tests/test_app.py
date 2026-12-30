@@ -1183,6 +1183,39 @@ class FencingAppEndToEndTests(unittest.TestCase):
             self.assertTrue(repo.delete_fencer_note(rylie["id"], note["id"]))
             self.assertEqual(len(repo.list_fencer_notes(rylie["id"])), 0)
 
+        # Exercise fetch_google_doc_text against real HttpResponse (uses .status)
+        from backend.services.google_docs_service import GoogleDocsError, fetch_google_doc_text
+
+        class _StubHttp:
+            def __init__(self, status: int, body: bytes):
+                self._resp = HttpResponse(status=status, body=body, headers={})
+
+            async def request(self, *_args: Any, **_kwargs: Any) -> HttpResponse:
+                return self._resp
+
+            async def stream_to_file(self, *_args: Any, **_kwargs: Any) -> int:
+                return 0
+
+        title, text = asyncio.run(
+            fetch_google_doc_text(
+                access_token="tok",
+                doc_url_or_id="https://docs.google.com/document/d/139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA/edit",
+                http_client=_StubHttp(200, json.dumps(doc_json).encode("utf-8")),
+            )
+        )
+        self.assertEqual(title, "Rylie's Fencing Notes")
+        self.assertIn("Keep parry 4 compact at chest height.", text)
+
+        with self.assertRaises(GoogleDocsError) as ctx:
+            asyncio.run(
+                fetch_google_doc_text(
+                    access_token="tok",
+                    doc_url_or_id="139S9TT-Iqck0qkeJri0tMkC9qEpHBjG_JOqml-M_ftA",
+                    http_client=_StubHttp(403, b'{"error": {"message": "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}}'),
+                )
+            )
+        self.assertTrue(ctx.exception.reauth_required)
+
 
 if __name__ == "__main__":
     unittest.main()

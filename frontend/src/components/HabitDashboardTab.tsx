@@ -215,9 +215,9 @@ export function HabitDashboardTab({
         </div>
 
         {showFilters ? (
-          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+          <div className="pt-2.5 border-t border-white/10 flex flex-col md:flex-row md:items-center gap-2.5 md:gap-3">
             {availableTournaments.length > 0 ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 md:flex-1 md:max-w-xs">
                 <label
                   htmlFor="insights-tournament-filter"
                   className="text-[11px] font-semibold uppercase tracking-wider text-slate-300 shrink-0"
@@ -234,7 +234,7 @@ export function HabitDashboardTab({
                       timeframe === "recent" && val === mostRecentTournament ? "" : val
                     );
                   }}
-                  className={`h-8 flex-1 sm:max-w-xs rounded-xl border px-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-pink-400 ${
+                  className={`h-8 flex-1 min-w-0 rounded-xl border px-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-pink-400 ${
                     selectedTournament
                       ? "border-pink-400/60 bg-white text-[#131A2D] ring-2 ring-pink-500/35"
                       : "border-white/20 bg-white text-slate-900"
@@ -252,7 +252,7 @@ export function HabitDashboardTab({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 overflow-x-auto">
+            <div className="flex items-center justify-between md:justify-start gap-1.5 sm:gap-2 overflow-x-auto md:shrink-0">
               <div
                 role="radiogroup"
                 aria-label="Filter by opponent handedness"

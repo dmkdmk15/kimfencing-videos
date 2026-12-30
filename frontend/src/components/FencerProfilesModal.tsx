@@ -753,7 +753,7 @@ export function FencerProfilesModal({
                     <div className="flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 text-sky-700" />
                       <span className="text-[11px] font-bold text-slate-800">
-                        Ingest Lesson &amp; Tournament Notes
+                        Add Lesson &amp; Tournament Notes
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -781,7 +781,7 @@ export function FencerProfilesModal({
                         ) : (
                           <>
                             <Upload className="w-3 h-3" />
-                            Upload Photos / Docs
+                            Upload
                           </>
                         )}
                       </button>

@@ -146,10 +146,10 @@ async def fetch_google_doc_text(
         timeout=30.0,
     )
 
-    if resp.status_code in (401, 403):
+    if resp.status in (401, 403):
         body_lower = resp.text.lower()
         needs_reauth = (
-            resp.status_code == 401
+            resp.status == 401
             or "insufficient" in body_lower
             or "scope" in body_lower
             or "access_token_scope_insufficient" in body_lower
@@ -166,15 +166,15 @@ async def fetch_google_doc_text(
             status_code=403,
         )
 
-    if resp.status_code == 404:
+    if resp.status == 404:
         raise GoogleDocsError(
             "Google Doc not found. Check the link and make sure it is shared with your signed-in Google account.",
             status_code=404,
         )
 
-    if resp.status_code >= 400:
+    if resp.status >= 400:
         raise GoogleDocsError(
-            f"Google Docs API error ({resp.status_code}): {resp.text[:240]}",
+            f"Google Docs API error ({resp.status}): {resp.text[:240]}",
             status_code=502,
         )
 

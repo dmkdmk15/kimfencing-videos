@@ -383,7 +383,7 @@ def create_app(
         user: dict[str, Any] = Depends(require_family_user),
         current_repo: FencingRepositoryProtocol = Depends(get_repo),
         current_settings: Settings = Depends(get_settings),
-    ) -> dict[str, Any]:
+    ) -> Any:
         fencer = current_repo.get_fencer_by_id(fencer_id)
         if not fencer:
             raise HTTPException(status_code=404, detail="Fencer not found.")
