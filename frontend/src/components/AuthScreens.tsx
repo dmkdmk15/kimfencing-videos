@@ -6,6 +6,8 @@ const LAUNCH_LUNGE_VARIANTS = [
 ] as const;
 
 const LAUNCH_LUNGE_SRC =
+  (typeof window !== "undefined" &&
+    (window as Window & { __LAUNCH_LUNGE_SRC__?: string }).__LAUNCH_LUNGE_SRC__) ||
   LAUNCH_LUNGE_VARIANTS[Math.floor(Math.random() * LAUNCH_LUNGE_VARIANTS.length)];
 
 interface LoadingScreenProps {

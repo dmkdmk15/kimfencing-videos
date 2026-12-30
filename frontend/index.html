@@ -21,10 +21,120 @@
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background-color: #131a2d;
+      }
+      @keyframes initialLungeShimmer {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+      .initial-splash {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 48px 24px;
+        box-sizing: border-box;
+        text-align: center;
+        background-color: #131a2d;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      }
+      .initial-splash-inner {
+        width: 100%;
+        max-width: 24rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .initial-splash-img {
+        width: 100%;
+        max-width: 320px;
+        border-radius: 1rem;
+        user-select: none;
+        display: block;
+      }
+      .initial-splash-title {
+        margin: 16px 0 0;
+        font-size: 1.25rem;
+        line-height: 1.75rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        color: #ffffff;
+      }
+      .initial-splash-track {
+        margin-top: 12px;
+        width: 12rem;
+        height: 4px;
+        border-radius: 9999px;
+        background-color: rgba(30, 41, 59, 0.9);
+        overflow: hidden;
+      }
+      .initial-splash-bar {
+        height: 100%;
+        width: 40%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #ec4899, #34d399, #ec4899);
+        animation: initialLungeShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .initial-splash-sub {
+        margin: 10px 0 0;
+        font-size: 0.75rem;
+        line-height: 1rem;
+        font-weight: 500;
+        letter-spacing: 0.025em;
+        color: #94a3b8;
+      }
+    </style>
   </head>
   <body class="bg-strip-bg text-strip-ink antialiased selection:bg-sky-100 selection:text-sky-900">
-    <div id="root"></div>
+    <div id="root">
+      <main class="initial-splash">
+        <div class="initial-splash-inner">
+          <img
+            id="initial-lunge-img"
+            src="/loading-lunge-natalie.webp"
+            alt="Foil fencer lunging"
+            class="initial-splash-img"
+          />
+          <h1 class="initial-splash-title">Bout Analyzer</h1>
+          <div class="initial-splash-track">
+            <div class="initial-splash-bar"></div>
+          </div>
+          <p class="initial-splash-sub">En garde…</p>
+        </div>
+      </main>
+    </div>
+    <script>
+      (function () {
+        var variants = ["/loading-lunge-natalie.webp", "/loading-lunge-rylie.webp"];
+        var chosen = variants[Math.floor(Math.random() * variants.length)];
+        window.__LAUNCH_LUNGE_SRC__ = chosen;
+        var img = document.getElementById("initial-lunge-img");
+        if (img) img.setAttribute("src", chosen);
+        if ("serviceWorker" in navigator) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("/sw.js").catch(function () {});
+          });
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

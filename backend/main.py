@@ -1175,6 +1175,8 @@ def create_app(
             try:
                 candidate.relative_to(resolved.resolve())
                 if candidate.is_file():
+                    if candidate.name == "sw.js":
+                        return FileResponse(str(candidate), headers={"Cache-Control": "no-cache"})
                     return FileResponse(str(candidate))
             except ValueError:
                 pass
