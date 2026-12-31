@@ -46,11 +46,12 @@
       }
       .initial-splash {
         min-height: 100vh;
+        overflow-x: hidden;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 48px 24px;
+        padding: 48px 0;
         box-sizing: border-box;
         text-align: center;
         background-color: #131a2d;
@@ -58,15 +59,16 @@
       }
       .initial-splash-inner {
         width: 100%;
-        max-width: 24rem;
         display: flex;
         flex-direction: column;
         align-items: center;
       }
       .initial-splash-img {
-        width: 100%;
-        max-width: 320px;
-        border-radius: 1rem;
+        width: 108vw;
+        max-width: 720px;
+        max-height: 62vh;
+        height: auto;
+        object-fit: contain;
         user-select: none;
         display: block;
       }

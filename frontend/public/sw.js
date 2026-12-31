@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bout-analyzer-shell-v1";
+const SHELL_CACHE = "bout-analyzer-shell-v2";
 const PRECACHE_URLS = [
   "/",
   "/loading-lunge-natalie.webp",

@@ -17,17 +17,24 @@ interface LoadingScreenProps {
 export function LoadingScreen({ appName = "Bout Analyzer" }: LoadingScreenProps) {
   return (
     <main
-      className="min-h-screen flex flex-col items-center justify-center px-6 py-12 text-center"
+      className="min-h-screen overflow-x-hidden flex flex-col items-center justify-center py-12 text-center"
       style={{ backgroundColor: "#131a2d" }}
     >
-      <div className="w-full max-w-sm flex flex-col items-center">
+      <div className="w-full flex flex-col items-center">
         <img
           src={LAUNCH_LUNGE_SRC}
           alt="Foil fencer lunging"
-          className="w-full max-w-[320px] rounded-2xl select-none"
+          className="block select-none"
+          style={{
+            width: "108vw",
+            maxWidth: "720px",
+            maxHeight: "62vh",
+            height: "auto",
+            objectFit: "contain",
+          }}
         />
 
-        <h1 className="mt-4 text-xl font-bold tracking-tight text-white">
+        <h1 className="mt-4 text-xl font-bold tracking-tight text-white px-6">
           {appName}
         </h1>
 
