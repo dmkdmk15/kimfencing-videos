@@ -148,6 +148,13 @@ async def fetch_google_doc_text(
 
     if resp.status in (401, 403):
         body_lower = resp.text.lower()
+        google_msg = ""
+        try:
+            err_payload = resp.json()
+            if isinstance(err_payload, dict) and isinstance(err_payload.get("error"), dict):
+                google_msg = str(err_payload["error"].get("message") or "").strip()
+        except Exception:
+            pass
         needs_reauth = (
             resp.status == 401
             or "insufficient" in body_lower
@@ -160,8 +167,20 @@ async def fetch_google_doc_text(
                 reauth_required=True,
                 status_code=403,
             )
+        if (
+            "service_disabled" in body_lower
+            or "has not been used in project" in body_lower
+            or "api has not been used" in body_lower
+            or "it is disabled" in body_lower
+        ):
+            raise GoogleDocsError(
+                f"Google Docs API is not enabled in your Google Cloud project yet. Enable 'Google Docs API' in Google Cloud Console and retry. ({google_msg or 'SERVICE_DISABLED'})",
+                reauth_required=False,
+                status_code=403,
+            )
+        detail_suffix = f" ({google_msg})" if google_msg else ""
         raise GoogleDocsError(
-            "Your signed-in Google account does not have permission to view this Google Doc.",
+            f"Your signed-in Google account does not have permission to view this Google Doc.{detail_suffix}",
             reauth_required=False,
             status_code=403,
         )

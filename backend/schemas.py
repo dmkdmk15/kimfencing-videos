@@ -363,13 +363,13 @@ class BoutMetadataInput(BaseModel):
 
 class FencerProfileNotesSynthesisOutput(BaseModel):
     extracted_notes: str = Field(
-        description="Concise structured transcription/summary of the newly ingested lesson or tournament notes."
+        description="Detailed structured transcription/summary of the newly ingested lesson or tournament notes, preserving specific coach cues, drills, and tactical/technical details."
     )
     updated_development_profile: str = Field(
-        description="Concise living development profile (3-6 crisp bullets, <= 130 words) synthesizing long-term strengths, technical/tactical growth areas, and practice priorities."
+        description="Thorough, well-structured bulleted living development profile synthesizing long-term strengths, technical/tactical growth areas, and concrete practice priorities—weighting more recent notes more heavily without losing important coaching detail."
     )
     updated_focus_areas: str = Field(
-        description="Crisp 1-3 sentence focus_areas summary (<= 70 words) of the highest-priority current habits/cues for Gemini to watch during bout video analysis."
+        description="Clear, detailed bulleted list of the highest-priority active technical/tactical habits and coach cues for Gemini to watch during bout video analysis, weighted toward the most recent notes."
     )
     change_summary: str = Field(
         description="One concise sentence explaining what new takeaways were incorporated into the profile."
@@ -381,15 +381,15 @@ FENCER_NOTES_SYNTHESIS_JSON_SCHEMA: dict[str, Any] = {
     "properties": {
         "extracted_notes": {
             "type": "string",
-            "description": "Concise structured transcription/summary of the newly ingested lesson or tournament notes (bullet points of coach feedback, drills, and takeaways).",
+            "description": "Detailed structured transcription/summary of the newly ingested lesson or tournament notes (`- **Topic:** detail` bullets preserving specific coach feedback, drills, bladework/footwork cues, and tournament takeaways).",
         },
         "updated_development_profile": {
             "type": "string",
-            "description": "Concise living development profile (3-6 crisp bullets, under 130 words) combining existing long-term profile with the new notes: strengths, recurring development needs, and practice priorities.",
+            "description": "Well-structured, detailed living development profile using `- **Label:** detail` bullets (and optional `### Section` headers) combining existing long-term profile with the new notes. Weight more recent notes more heavily, and preserve concrete technical/tactical specifics and drills rather than over-compressing.",
         },
         "updated_focus_areas": {
             "type": "string",
-            "description": "Crisp 1-3 sentence current focus_areas summary (under 70 words) of highest-priority technical/tactical cues for Gemini bout video analysis.",
+            "description": "Clear, detailed `- **Cue:** detail` bullet points of active high-priority technical/tactical cues for Gemini bout video analysis, prioritizing the most recent lesson and tournament notes without dropping concrete details.",
         },
         "change_summary": {
             "type": "string",
@@ -411,8 +411,8 @@ class FencerCreateInput(BaseModel):
     weapon: Literal["Women's Foil", "Men's Foil"] = "Women's Foil"
     club: str = Field(default="", max_length=120)
     age_categories: str = Field(default="", max_length=120)
-    focus_areas: str = Field(default="", max_length=2000)
-    development_profile: str = Field(default="", max_length=4000)
+    focus_areas: str = Field(default="", max_length=4000)
+    development_profile: str = Field(default="", max_length=8000)
     notes_doc_url: str = Field(default="", max_length=500)
 
 
@@ -421,8 +421,8 @@ class FencerPatchInput(BaseModel):
     weapon: Optional[Literal["Women's Foil", "Men's Foil"]] = None
     club: Optional[str] = Field(default=None, max_length=120)
     age_categories: Optional[str] = Field(default=None, max_length=120)
-    focus_areas: Optional[str] = Field(default=None, max_length=2000)
-    development_profile: Optional[str] = Field(default=None, max_length=4000)
+    focus_areas: Optional[str] = Field(default=None, max_length=4000)
+    development_profile: Optional[str] = Field(default=None, max_length=8000)
     notes_doc_url: Optional[str] = Field(default=None, max_length=500)
 
 

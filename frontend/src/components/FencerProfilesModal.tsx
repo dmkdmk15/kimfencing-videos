@@ -56,6 +56,115 @@ function buildDraftFromFencer(f: Fencer): FencerDraft {
   };
 }
 
+function renderInlineRichText(text: string) {
+  // Render **bold** segments cleanly; if no ** markers, bold a short leading "Label:" prefix.
+  if (text.includes("**")) {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        return (
+          <strong key={idx} className="font-semibold text-slate-900">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  }
+  const colonMatch = text.match(/^([A-Za-z0-9 &/'-]{2,36}:)\s+(.*)$/);
+  if (colonMatch) {
+    return (
+      <>
+        <strong className="font-semibold text-slate-900">{colonMatch[1]}</strong>{" "}
+        <span>{colonMatch[2]}</span>
+      </>
+    );
+  }
+  return text;
+}
+
+function FormattedNotesBlock({
+  text,
+  emptyText,
+  compact = false,
+}: {
+  text?: string | null;
+  emptyText: string;
+  compact?: boolean;
+}) {
+  const cleaned = (text || "").trim();
+  if (!cleaned) {
+    return <p className="italic text-slate-400 text-xs">{emptyText}</p>;
+  }
+
+  const rawLines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const textSize = compact ? "text-[11px]" : "text-xs";
+
+  // Group consecutive bullets so lists have crisp spacing
+  type Block =
+    | { kind: "heading"; text: string }
+    | { kind: "bullets"; items: string[] }
+    | { kind: "paragraph"; text: string };
+
+  const blocks: Block[] = [];
+  for (const line of rawLines) {
+    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push({ kind: "heading", text: headingMatch[1].replace(/\*\*/g, "").trim() });
+      continue;
+    }
+    const bulletMatch = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    if (bulletMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === "bullets") {
+        last.items.push(bulletMatch[1].trim());
+      } else {
+        blocks.push({ kind: "bullets", items: [bulletMatch[1].trim()] });
+      }
+      continue;
+    }
+    blocks.push({ kind: "paragraph", text: line });
+  }
+
+  return (
+    <div className={`space-y-1.5 ${textSize} leading-relaxed text-slate-700`}>
+      {blocks.map((block, bIdx) => {
+        if (block.kind === "heading") {
+          return (
+            <p
+              key={bIdx}
+              className="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-1 first:pt-0"
+            >
+              {block.text}
+            </p>
+          );
+        }
+        if (block.kind === "bullets") {
+          return (
+            <ul key={bIdx} className="space-y-1.5">
+              {block.items.map((item, iIdx) => (
+                <li key={iIdx} className="flex items-start gap-2">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full bg-sky-600 shrink-0 ${
+                      compact ? "mt-[6px]" : "mt-[7px]"
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1">{renderInlineRichText(item)}</span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return <p key={bIdx}>{renderInlineRichText(block.text)}</p>;
+      })}
+    </div>
+  );
+}
+
 export function FencerProfilesModal({
   fencers,
   defaultClub = "Maximum Fencing Club",
@@ -250,7 +359,7 @@ export function FencerProfilesModal({
     setSyncingDocId(fencerId);
     setError(null);
     try {
-      const res = await syncFencerGoogleDoc(fencerId, { doc_url: docUrl });
+      const res = await syncFencerGoogleDoc(fencerId, { doc_url: docUrl, force: true });
       setDocsReauthNeeded(false);
       if (res.fencer) {
         setDrafts((prev) => ({
@@ -725,26 +834,24 @@ export function FencerProfilesModal({
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                         Current Focus Areas
                       </p>
-                      <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
-                        {fencer.focus_areas?.trim() || (
-                          <span className="italic text-slate-400">
-                            No focus areas added yet. Click edit or upload notes to populate.
-                          </span>
-                        )}
-                      </p>
+                      <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5">
+                        <FormattedNotesBlock
+                          text={fencer.focus_areas}
+                          emptyText="No focus areas added yet. Click edit or upload notes to populate."
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-1">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                         Development Profile
                       </p>
-                      <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
-                        {fencer.development_profile?.trim() || (
-                          <span className="italic text-slate-400">
-                            No long-term notes synthesized yet. Upload lesson/tournament photos or sync Google Doc below.
-                          </span>
-                        )}
-                      </p>
+                      <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5">
+                        <FormattedNotesBlock
+                          text={fencer.development_profile}
+                          emptyText="No long-term notes synthesized yet. Upload lesson/tournament photos or sync Google Doc below."
+                        />
+                      </div>
                     </div>
                   </>
                 )}
@@ -907,9 +1014,11 @@ export function FencerProfilesModal({
                                   </button>
                                 </div>
                               </div>
-                              <p className="text-[11px] leading-relaxed text-slate-600 whitespace-pre-line">
-                                {note.extracted_notes}
-                              </p>
+                              <FormattedNotesBlock
+                                text={note.extracted_notes}
+                                emptyText="No summary extracted."
+                                compact
+                              />
                             </div>
                           ))}
                         </div>
