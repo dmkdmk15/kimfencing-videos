@@ -1216,6 +1216,42 @@ class FencingAppEndToEndTests(unittest.TestCase):
             )
         self.assertTrue(ctx.exception.reauth_required)
 
+        # Incremental diff extraction & single living google_doc note upsert + dedupe
+        from backend.services.google_docs_service import extract_incremental_doc_changes
+
+        prev_doc = "Dec 1: Keep parry 4 compact.\nDec 2: Accelerate lunge."
+        next_doc = prev_doc + "\nDec 30: Show false counterattack in middle third."
+        self.assertEqual(extract_incremental_doc_changes(prev_doc, prev_doc), "")
+        self.assertEqual(
+            extract_incremental_doc_changes(prev_doc, next_doc),
+            "Dec 30: Show false counterattack in middle third.",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = SQLiteFencingRepository(Path(tmp) / "dedupe.db")
+            repo.init_db()
+            rylie = repo.get_fencer_by_name("Rylie Kim")
+            assert rylie is not None
+            # Simulate two legacy duplicate google_doc rows, then verify init_db deduplicates to 1
+            repo.add_fencer_note(rylie["id"], source_type="google_doc", source_label="Rylie's Notes", extracted_notes="old")
+            repo.add_fencer_note(rylie["id"], source_type="google_doc", source_label="Rylie's Notes", extracted_notes="newer")
+            self.assertEqual(len(repo.list_fencer_notes(rylie["id"])), 2)
+            repo.init_db()
+            after_dedupe = repo.list_fencer_notes(rylie["id"])
+            self.assertEqual(len(after_dedupe), 1)
+            self.assertEqual(after_dedupe[0]["extracted_notes"], "newer")
+
+            # Subsequent upserts update in place without incrementing count
+            upserted = repo.upsert_fencer_google_doc_note(
+                rylie["id"],
+                source_label="Rylie's Notes",
+                extracted_notes="newest incremental update",
+            )
+            after_upsert = repo.list_fencer_notes(rylie["id"])
+            self.assertEqual(len(after_upsert), 1)
+            self.assertEqual(after_upsert[0]["id"], after_dedupe[0]["id"])
+            self.assertEqual(upserted["extracted_notes"], "newest incremental update")
+
 
 if __name__ == "__main__":
     unittest.main()

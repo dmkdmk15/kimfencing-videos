@@ -269,7 +269,12 @@ export function FencerProfilesModal({
             if (res.note) {
               setNotesByFencer((prev) => ({
                 ...prev,
-                [f.id]: [res.note!, ...(prev[f.id] ?? [])],
+                [f.id]: [
+                  res.note!,
+                  ...(prev[f.id] ?? []).filter(
+                    (n) => n.id !== res.note!.id && n.source_type !== "google_doc"
+                  ),
+                ],
               }));
             }
             setStatusByFencer((prev) => ({
@@ -359,7 +364,7 @@ export function FencerProfilesModal({
     setSyncingDocId(fencerId);
     setError(null);
     try {
-      const res = await syncFencerGoogleDoc(fencerId, { doc_url: docUrl, force: true });
+      const res = await syncFencerGoogleDoc(fencerId, { doc_url: docUrl });
       setDocsReauthNeeded(false);
       if (res.fencer) {
         setDrafts((prev) => ({
@@ -370,7 +375,12 @@ export function FencerProfilesModal({
       if (res.note) {
         setNotesByFencer((prev) => ({
           ...prev,
-          [fencerId]: [res.note!, ...(prev[fencerId] ?? [])],
+          [fencerId]: [
+            res.note!,
+            ...(prev[fencerId] ?? []).filter(
+              (n) => n.id !== res.note!.id && n.source_type !== "google_doc"
+            ),
+          ],
         }));
       }
       setStatusByFencer((prev) => ({

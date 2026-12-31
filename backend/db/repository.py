@@ -160,6 +160,14 @@ class FencingRepositoryProtocol(Protocol):
         source_label: str,
         extracted_notes: str,
     ) -> dict[str, Any]: ...
+    def upsert_fencer_google_doc_note(
+        self,
+        fencer_id: int,
+        *,
+        source_label: str,
+        extracted_notes: str,
+        append_incremental: bool = False,
+    ) -> dict[str, Any]: ...
     def delete_fencer_note(self, fencer_id: int, note_id: int) -> bool: ...
     def get_opponent_by_name(self, name: str) -> Optional[dict[str, Any]]: ...
     def get_or_create_opponent(self, name: str, handedness: str = "Right") -> dict[str, Any]: ...
@@ -328,6 +336,7 @@ class SQLiteFencingRepository:
                     notes_doc_url TEXT NOT NULL DEFAULT '',
                     notes_doc_synced_at TEXT,
                     notes_doc_last_hash TEXT NOT NULL DEFAULT '',
+                    notes_doc_last_text TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -605,6 +614,24 @@ class SQLiteFencingRepository:
                 conn.execute(
                     "ALTER TABLE fencers ADD COLUMN notes_doc_last_hash TEXT NOT NULL DEFAULT ''"
                 )
+            if "notes_doc_last_text" not in fencer_cols:
+                conn.execute(
+                    "ALTER TABLE fencers ADD COLUMN notes_doc_last_text TEXT NOT NULL DEFAULT ''"
+                )
+
+            # Deduplicate any legacy repeated google_doc note rows, keeping only the latest per fencer
+            conn.execute(
+                """
+                DELETE FROM fencer_notes
+                WHERE source_type = 'google_doc'
+                  AND id NOT IN (
+                      SELECT MAX(id)
+                      FROM fencer_notes
+                      WHERE source_type = 'google_doc'
+                      GROUP BY fencer_id
+                  )
+                """
+            )
 
             bout_cols = {
                 row["name"]
@@ -853,6 +880,7 @@ class SQLiteFencingRepository:
             "notes_doc_url",
             "notes_doc_synced_at",
             "notes_doc_last_hash",
+            "notes_doc_last_text",
         }
         set_clauses: list[str] = []
         params: list[Any] = []
@@ -926,6 +954,52 @@ class SQLiteFencingRepository:
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (fencer_id, source_type.strip(), source_label.strip(), extracted_notes.strip(), now),
+            )
+            row = conn.execute("SELECT * FROM fencer_notes WHERE id = ?", (cursor.lastrowid,)).fetchone()
+            return dict(row)
+
+    def upsert_fencer_google_doc_note(
+        self,
+        fencer_id: int,
+        *,
+        source_label: str,
+        extracted_notes: str,
+        append_incremental: bool = False,
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        clean_notes = extracted_notes.strip()
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT id, extracted_notes FROM fencer_notes
+                WHERE fencer_id = ? AND source_type = 'google_doc'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (fencer_id,),
+            ).fetchone()
+            if existing:
+                prior = (existing["extracted_notes"] or "").strip()
+                if append_incremental and prior and clean_notes and clean_notes not in prior:
+                    combined = f"### Update ({now[:10]})\n{clean_notes}\n\n{prior}"
+                else:
+                    combined = clean_notes or prior
+                conn.execute(
+                    """
+                    UPDATE fencer_notes
+                    SET source_label = ?, extracted_notes = ?, created_at = ?
+                    WHERE id = ?
+                    """,
+                    (source_label.strip(), combined, now, existing["id"]),
+                )
+                row = conn.execute("SELECT * FROM fencer_notes WHERE id = ?", (existing["id"],)).fetchone()
+                return dict(row)
+            cursor = conn.execute(
+                """
+                INSERT INTO fencer_notes (fencer_id, source_type, source_label, extracted_notes, created_at)
+                VALUES (?, 'google_doc', ?, ?, ?)
+                """,
+                (fencer_id, source_label.strip(), clean_notes, now),
             )
             row = conn.execute("SELECT * FROM fencer_notes WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return dict(row)

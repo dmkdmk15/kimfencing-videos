@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import hashlib
 import io
 import re
@@ -39,6 +40,23 @@ def extract_google_doc_id(doc_url_or_id: str) -> Optional[str]:
 def compute_notes_hash(text: str) -> str:
     normalized = "\n".join(line.rstrip() for line in (text or "").strip().splitlines())
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def extract_incremental_doc_changes(previous_text: str, current_text: str) -> str:
+    """Return only newly added or modified lines compared to the last synced Google Doc snapshot."""
+    prev_clean = (previous_text or "").strip()
+    curr_clean = (current_text or "").strip()
+    if not prev_clean:
+        return curr_clean
+
+    prev_lines = [line.rstrip() for line in prev_clean.splitlines() if line.strip()]
+    curr_lines = [line.rstrip() for line in curr_clean.splitlines() if line.strip()]
+    matcher = difflib.SequenceMatcher(None, prev_lines, curr_lines)
+    added_or_changed: list[str] = []
+    for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("insert", "replace"):
+            added_or_changed.extend(curr_lines[j1:j2])
+    return "\n".join(added_or_changed).strip()
 
 
 def _extract_structural_elements_text(elements: list[dict[str, Any]]) -> list[str]:

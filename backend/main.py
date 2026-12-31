@@ -39,6 +39,7 @@ from backend.services.gemini_service import GeminiFencingService
 from backend.services.google_docs_service import (
     GoogleDocsError,
     compute_notes_hash,
+    extract_incremental_doc_changes,
     extract_text_from_docx_bytes,
     fetch_google_doc_text,
 )
@@ -342,7 +343,7 @@ def create_app(
         if not source_label:
             source_label = "Manual note"
 
-        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=5)
+        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=15)
         gemini_svc: GeminiFencingService = request.app.state.gemini_service
         try:
             synthesis = await asyncio.to_thread(
@@ -444,14 +445,41 @@ def create_app(
                 "message": f"Already up to date with '{doc_title}'.",
             }
 
-        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=5)
+        previous_text = (fencer.get("notes_doc_last_text") or "").strip()
+        is_incremental = bool(previous_text and not force)
+        if is_incremental:
+            incremental_text = extract_incremental_doc_changes(previous_text, plain_text)
+            if not incremental_text:
+                updated = current_repo.update_fencer(
+                    fencer_id,
+                    {
+                        "notes_doc_synced_at": now,
+                        "notes_doc_last_hash": doc_hash,
+                        "notes_doc_last_text": plain_text,
+                    },
+                )
+                return {
+                    "fencer": updated,
+                    "synced": False,
+                    "status": "up_to_date",
+                    "message": f"No new additions found in '{doc_title}'.",
+                }
+            notes_for_gemini = (
+                f"INCREMENTAL UPDATES ADDED TO '{doc_title}' SINCE LAST SYNC "
+                f"(incorporate ONLY these new/edited points into the existing master profile without duplicating earlier points):\n\n"
+                f"{incremental_text}"
+            )
+        else:
+            notes_for_gemini = plain_text
+
+        recent_notes = current_repo.list_fencer_notes(fencer_id, limit=15)
         gemini_svc: GeminiFencingService = request.app.state.gemini_service
         try:
             synthesis = await asyncio.to_thread(
                 gemini_svc.synthesize_fencer_notes,
                 fencer=fencer,
                 source_label=f"Google Doc: {doc_title}",
-                text_notes=plain_text,
+                text_notes=notes_for_gemini,
                 attachments=[],
                 recent_notes=recent_notes,
             )
@@ -459,11 +487,11 @@ def create_app(
             logger.exception("Failed to synthesize Google Doc notes for fencer %s", fencer_id)
             raise HTTPException(status_code=502, detail=f"Could not synthesize Google Doc notes: {exc}") from exc
 
-        created_note = current_repo.add_fencer_note(
+        created_note = current_repo.upsert_fencer_google_doc_note(
             fencer_id,
-            source_type="google_doc",
             source_label=doc_title,
             extracted_notes=synthesis.extracted_notes,
+            append_incremental=is_incremental,
         )
         updated_fencer = current_repo.update_fencer(
             fencer_id,
@@ -472,6 +500,7 @@ def create_app(
                 "focus_areas": synthesis.updated_focus_areas,
                 "notes_doc_synced_at": now,
                 "notes_doc_last_hash": doc_hash,
+                "notes_doc_last_text": plain_text,
             },
         )
         return {

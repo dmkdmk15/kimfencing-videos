@@ -949,15 +949,17 @@ class GeminiFencingService:
             "preserving specific coach cues, bladework/footwork drills, distance/timing details, tactical realizations, "
             "and tournament lessons) into clear `- **Topic:** detail` bullet points in extracted_notes. Do NOT lose "
             "meaningful technical or tactical detail by over-summarizing.\n"
-            "2. Merge the new takeaways with the existing development_profile into updated_development_profile using "
-            "`- **Label:** detail` bullets (and optional `### Section` headers like Strengths, Technical & Tactical "
-            "Growth Areas, Practice Priorities). WEIGHT MORE RECENT NOTES MORE HEAVILY (especially the newly ingested "
-            "notes and any dated entries at the top/bottom of a Google Doc—prioritize the newest dates and latest coach "
-            "corrections over older entries if priorities shifted). Do NOT artificially compress or truncate useful "
-            "coaching details, drills, or specific cues—keep it well-organized and scannable, even if thorough.\n"
+            "2. Maintain a MASTER CUMULATIVE AGGREGATION across ALL sources (handwritten notebook photos, phone "
+            "screenshots, uploaded docs, and Google Doc updates) in updated_development_profile using `- **Label:** detail` "
+            "bullets (and optional `### Section` headers like Strengths, Technical & Tactical Growth Areas, Practice "
+            "Priorities). NEVER discard or overwrite earlier takeaways from other sources when a new source arrives—"
+            "merge and integrate the new points cleanly into the existing master profile, consolidating true duplicates "
+            "only. WEIGHT MORE RECENT NOTES MORE HEAVILY (especially the newly ingested notes and newer dated entries—"
+            "surface the latest coach corrections and priorities prominently). Do NOT artificially compress or truncate "
+            "useful coaching details, drills, or specific cues—keep it well-organized and scannable, even if thorough.\n"
             "3. Produce updated_focus_areas as clear `- **Cue:** detail` bullet points capturing the highest-priority "
-            "active technical/tactical habits and coach cues for Gemini to watch during bout video analysis, heavily "
-            "weighted toward the most recent lessons and tournaments while preserving concrete execution details.\n"
+            "active technical/tactical habits and coach cues for Gemini to watch during bout video analysis, synthesized "
+            "across all sources and heavily weighted toward the most recent lessons and tournaments.\n"
             "4. Write a 1-sentence change_summary explaining what was incorporated.\n"
             f"{FOIL_TERMINOLOGY_RULE}"
         )
@@ -990,7 +992,7 @@ class GeminiFencingService:
         if recent_notes:
             lines = [
                 f"- [{n.get('created_at', '')[:10]} | {n.get('source_label', '')}] {n.get('extracted_notes', '')}"
-                for n in recent_notes[:5]
+                for n in recent_notes[:15]
                 if (n.get("extracted_notes") or "").strip()
             ]
             if lines:
