@@ -55,6 +55,16 @@ export function ScoreProgressionChart({
     let prevPeriod: number | null = null;
 
     const scoringTouches = touches.filter((t) => t.result !== "no_touch");
+    const loggedForTotal = scoringTouches.filter((t) => t.result === "touch_for").length;
+    const loggedAgainstTotal = scoringTouches.length - loggedForTotal;
+    const expectedFinalPair = parseScoreBefore((finalScore || "").split(";")[0]);
+    let remainingUnfilmedFor: number | null = expectedFinalPair
+      ? Math.max(0, expectedFinalPair[0] - loggedForTotal)
+      : null;
+    let remainingUnfilmedAgainst: number | null = expectedFinalPair
+      ? Math.max(0, expectedFinalPair[1] - loggedAgainstTotal)
+      : null;
+
     const list: ScorePoint[] = scoringTouches.map((touch) => {
       let gap: ScoreGap | null = null;
       const parsedBefore = parseScoreBefore(touch.score_before);
@@ -66,31 +76,38 @@ export function ScoreProgressionChart({
       ) {
         const gapFor = parsedBefore[0] - f;
         const gapAgainst = parsedBefore[1] - a;
-        const gapCount = gapFor + gapAgainst;
-        gap = {
-          fromStep: step,
-          toStep: step + gapCount,
-          fromFor: f,
-          fromAgainst: a,
-          toFor: parsedBefore[0],
-          toAgainst: parsedBefore[1],
-        };
-        missed += gapCount;
-        step += gapCount;
-        f = parsedBefore[0];
-        a = parsedBefore[1];
+        const fitsUnfilmedBudget =
+          (remainingUnfilmedFor === null || gapFor <= remainingUnfilmedFor) &&
+          (remainingUnfilmedAgainst === null || gapAgainst <= remainingUnfilmedAgainst);
+        if (fitsUnfilmedBudget) {
+          const gapCount = gapFor + gapAgainst;
+          gap = {
+            fromStep: step,
+            toStep: step + gapCount,
+            fromFor: f,
+            fromAgainst: a,
+            toFor: parsedBefore[0],
+            toAgainst: parsedBefore[1],
+          };
+          missed += gapCount;
+          step += gapCount;
+          f = parsedBefore[0];
+          a = parsedBefore[1];
+          if (remainingUnfilmedFor !== null) remainingUnfilmedFor -= gapFor;
+          if (remainingUnfilmedAgainst !== null) remainingUnfilmedAgainst -= gapAgainst;
 
-        if (gapFor > 0 && gapAgainst === 0) {
-          curForRun += gapFor;
-          curAgainstRun = 0;
-          if (curForRun > maxForRun) maxForRun = curForRun;
-        } else if (gapAgainst > 0 && gapFor === 0) {
-          curAgainstRun += gapAgainst;
-          curForRun = 0;
-          if (curAgainstRun > maxAgainstRun) maxAgainstRun = curAgainstRun;
-        } else {
-          curForRun = 0;
-          curAgainstRun = 0;
+          if (gapFor > 0 && gapAgainst === 0) {
+            curForRun += gapFor;
+            curAgainstRun = 0;
+            if (curForRun > maxForRun) maxForRun = curForRun;
+          } else if (gapAgainst > 0 && gapFor === 0) {
+            curAgainstRun += gapAgainst;
+            curForRun = 0;
+            if (curAgainstRun > maxAgainstRun) maxAgainstRun = curAgainstRun;
+          } else {
+            curForRun = 0;
+            curAgainstRun = 0;
+          }
         }
       }
 
@@ -127,7 +144,7 @@ export function ScoreProgressionChart({
       bestAgainstRun: maxAgainstRun,
       missedTouches: missed,
     };
-  }, [touches]);
+  }, [touches, finalScore]);
 
   if (points.length === 0) {
     return null;

@@ -96,6 +96,20 @@ class ScoreReconcilerTests(unittest.TestCase):
         self.assertEqual(result.touches[1].score_before, "1-1")
         self.assertFalse(result.touches[1].needs_verification)
 
+    def test_rejects_typo_forward_jump_when_touches_match_final_score(self) -> None:
+        # All 4 touches match final_score 3-1; touch 2 has a hallucinated "1-1" typo
+        touches = [
+            _touch(1, "00:15", "0-0", TouchResult.TOUCH_FOR),
+            _touch(1, "00:38", "1-1", TouchResult.TOUCH_FOR),
+            _touch(1, "01:17", "2-0", TouchResult.TOUCH_FOR),
+            _touch(1, "01:40", "3-0", TouchResult.TOUCH_AGAINST),
+        ]
+        result = reconcile_bout_analysis(_analysis(touches), {"final_score": "3-1"})
+        self.assertEqual(
+            [t.score_before for t in result.touches],
+            ["0-0", "1-0", "2-0", "3-0"],
+        )
+
     def test_exact_score_progression_aligns_and_flags_contradiction(self) -> None:
         touches = [
             _touch(1, "00:10", "0-0", TouchResult.TOUCH_AGAINST),

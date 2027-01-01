@@ -108,7 +108,16 @@ def reconcile_bout_analysis(
             prev_f, prev_a = pf, pa
         return analysis
 
-    # 2. Per-period checkpoint re-anchoring + explicit gap preservation
+    # 2. Per-period checkpoint re-anchoring + bounded explicit gap preservation
+    scoring_for_total = sum(1 for t in touches if t.result == TouchResult.TOUCH_FOR)
+    scoring_against_total = sum(1 for t in touches if t.result == TouchResult.TOUCH_AGAINST)
+    remaining_missing_for: Optional[int] = (
+        max(0, final_pair[0] - scoring_for_total) if final_pair is not None else None
+    )
+    remaining_missing_against: Optional[int] = (
+        max(0, final_pair[1] - scoring_against_total) if final_pair is not None else None
+    )
+
     cur_f, cur_a = 0, 0
     prev_period: Optional[int] = None
     flagged_any_gap = False
@@ -127,6 +136,8 @@ def reconcile_bout_analysis(
                 parsed_sb = _parse_score_pair(touch.score_before)
                 # Only jump forward if running score is behind the period checkpoint
                 if anc_f >= cur_f and anc_a >= cur_a and (anc_f > cur_f or anc_a > cur_a):
+                    gap_f = anc_f - cur_f
+                    gap_a = anc_a - cur_a
                     if not parsed_sb or parsed_sb[0] < anc_f or parsed_sb[1] < anc_a:
                         logger.info(
                             "Re-anchoring P%d start score_before from %d-%d to ground-truth %d-%d",
@@ -140,14 +151,32 @@ def reconcile_bout_analysis(
                         touch.needs_verification = True
                         flagged_any_gap = True
                     cur_f, cur_a = anc_f, anc_a
+                    if remaining_missing_for is not None:
+                        remaining_missing_for = max(0, remaining_missing_for - gap_f)
+                    if remaining_missing_against is not None:
+                        remaining_missing_against = max(0, remaining_missing_against - gap_a)
 
         parsed_sb = _parse_score_pair(touch.score_before)
         if parsed_sb is not None:
             sb_f, sb_a = parsed_sb
             if sb_f >= cur_f and sb_a >= cur_a and (sb_f > cur_f or sb_a > cur_a):
-                # Explicit forward gap (e.g., camera cut missed 1 touch) — honor it!
-                cur_f, cur_a = sb_f, sb_a
-                flagged_any_gap = True
+                gap_f = sb_f - cur_f
+                gap_a = sb_a - cur_a
+                fits_budget = (
+                    (remaining_missing_for is None or gap_f <= remaining_missing_for)
+                    and (remaining_missing_against is None or gap_a <= remaining_missing_against)
+                )
+                if fits_budget:
+                    # Explicit forward gap (e.g., camera cut missed 1 touch) — honor it!
+                    cur_f, cur_a = sb_f, sb_a
+                    flagged_any_gap = True
+                    if remaining_missing_for is not None:
+                        remaining_missing_for -= gap_f
+                    if remaining_missing_against is not None:
+                        remaining_missing_against -= gap_a
+                else:
+                    # Hallucinated/typo score_before exceeding actual missing touches — normalize to running score
+                    touch.score_before = f"{cur_f}-{cur_a}"
             elif sb_f != cur_f or sb_a != cur_a:
                 # Stale/drifted score_before behind our re-anchored running score — fix it
                 touch.score_before = f"{cur_f}-{cur_a}"
@@ -156,7 +185,7 @@ def reconcile_bout_analysis(
 
         if touch.result == TouchResult.TOUCH_FOR:
             cur_f += 1
-        else:
+        elif touch.result == TouchResult.TOUCH_AGAINST:
             cur_a += 1
 
         prev_period = touch.period
