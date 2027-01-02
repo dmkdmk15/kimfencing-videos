@@ -1,0 +1,54 @@
+# Cloud Build configuration with BuildKit layer caching in Artifact Registry.
+# Caches both the Node frontend-builder stage (npm install) and the Python + ffmpeg
+# runtime stage (apt-get ffmpeg + pip install) so repeat deploys only rebuild changed code.
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    id: Build-Frontend-Cache
+    env:
+      - DOCKER_BUILDKIT=1
+    args:
+      - build
+      - --target=frontend-builder
+      - --cache-from=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:builder-cache
+      - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - -t=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:builder-cache
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: Build
+    env:
+      - DOCKER_BUILDKIT=1
+    args:
+      - build
+      - --cache-from=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:builder-cache
+      - --cache-from=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:latest
+      - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - -t=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:$COMMIT_SHA
+      - -t=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:latest
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: Push
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        docker push us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:$COMMIT_SHA
+        docker push us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:latest
+        docker push us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:builder-cache
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    id: Deploy
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - kimfencing-videos
+      - --image=us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/kimfencing-videos/kimfencing-videos:$COMMIT_SHA
+      - --region=us-west1
+      - --platform=managed
+
+options:
+  logging: CLOUD_LOGGING_ONLY
